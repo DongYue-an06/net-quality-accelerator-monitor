@@ -2214,11 +2214,19 @@ function Get-AccelRoster {
         }
         if ($extra.Count -gt 0) { $why = $why + '；' + ($extra -join '；') }
 
+        # 这几个字段是给 [3]「多家同时加速」逐家明细用的：Why 里是人读的一句话，
+        # 而 [3] 要按「游戏 / 节点 / 服务器 / 出口」分字段排，所以原文也一并带出来。
         [void]$rows.Add([pscustomobject]@{
             Vendor = [string]$ad.name
             Type   = '加速器'
             State  = $state
             Why    = $why
+            Game   = if ($st) { [string]$st.Game }     else { '' }
+            Region = if ($st) { [string]$st.Region }   else { '' }
+            Node   = if ($st) { [string]$st.Node }     else { '' }
+            Server = if ($st) { [string]$st.Server }   else { '' }
+            Egress = if ($st) { [string]$st.EgressIp } else { '' }
+            Mode   = if ($st) { [string]$st.Mode }     else { '' }
         })
     }
     return @($rows)
@@ -2952,11 +2960,48 @@ function Show-Status {
         } elseif ($acc.Region) { "<$($acc.Region)>（日志里没写游戏名）" }
         else { '（日志里没写）' }
         $dash = { param($v) if ([string]::IsNullOrWhiteSpace($v)) { '—' } else { $v } }
-        Write-C ("  加速游戏 : {0}" -f $gameShow)
-        Write-C ("  当前节点 : {0}" -f (& $dash $acc.Node))
-        Write-C ("  服务器   : {0}" -f (& $dash $acc.Server))
-        Write-C ("  加速出口 : {0}" -f (& $dash $acc.EgressIp))
-        Write-C ("  探测走   : {0}" -f $acc.ProbeVia)
+        if ($accOnS.Count -ge 2) {
+            # 多家同时加速时，这四行原来只写「主判定那一家」的值，看着像其余几家没有游戏 / 节点。
+            # 改成一行一家，标签沿用原来的叫法；续行缩到冒号右侧（4 字标签 13 列、3 字标签 11 列）。
+            $pad4 = '             '
+            $pad3 = '           '
+            $miGame = New-Object System.Collections.ArrayList
+            $miNode = New-Object System.Collections.ArrayList
+            $miSrv  = New-Object System.Collections.ArrayList
+            $miEgr  = New-Object System.Collections.ArrayList
+            foreach ($ao in $accOnS) {
+                $nmv = [string]$ao.Vendor
+                $gv  = [string]$ao.Game
+                $rv  = [string]$ao.Region
+                if ($gv) {
+                    if ($rv) { $gd = ('{0} <{1}>' -f $gv, $rv) } else { $gd = $gv }
+                } elseif ($rv) {
+                    $gd = ('<{0}>（日志里没写游戏名）' -f $rv)
+                } else {
+                    $gd = '日志里没写'
+                }
+                [void]$miGame.Add(('{0} {1}' -f $nmv, $gd))
+                [void]$miNode.Add(('{0} {1}' -f $nmv, (& $dash $ao.Node)))
+                [void]$miSrv.Add( ('{0} {1}' -f $nmv, (& $dash $ao.Server)))
+                [void]$miEgr.Add( ('{0} {1}' -f $nmv, (& $dash $ao.Egress)))
+            }
+            Write-C ('  加速游戏 : {0}' -f $miGame[0])
+            for ($mi = 1; $mi -lt $miGame.Count; $mi++) { Write-C ('{0}{1}' -f $pad4, $miGame[$mi]) }
+            Write-C ('  当前节点 : {0}' -f $miNode[0])
+            for ($mi = 1; $mi -lt $miNode.Count; $mi++) { Write-C ('{0}{1}' -f $pad4, $miNode[$mi]) }
+            Write-C ('  服务器   : {0}' -f $miSrv[0])
+            for ($mi = 1; $mi -lt $miSrv.Count; $mi++) { Write-C ('{0}{1}' -f $pad3, $miSrv[$mi]) }
+            Write-C ('  加速出口 : {0}' -f $miEgr[0])
+            for ($mi = 1; $mi -lt $miEgr.Count; $mi++) { Write-C ('{0}{1}' -f $pad4, $miEgr[$mi]) }
+            Write-C ('  探测走   : {0}' -f $acc.ProbeVia)
+            Write-C '             这一行是「脚本自己那一包」的去向，不分厂商 —— 各家真正走哪条，看上表「模式」那列' 'DarkGray'
+        } else {
+            Write-C ("  加速游戏 : {0}" -f $gameShow)
+            Write-C ("  当前节点 : {0}" -f (& $dash $acc.Node))
+            Write-C ("  服务器   : {0}" -f (& $dash $acc.Server))
+            Write-C ("  加速出口 : {0}" -f (& $dash $acc.EgressIp))
+            Write-C ("  探测走   : {0}" -f $acc.ProbeVia)
+        }
         # 加速中但探测包没进隧道 —— 这时「最近 5 轮」的延迟测的是原始链路，
         # 不是游戏流量走的那条加速链路，不说清楚会被当成「加速后还这么慢」。
         if ($acc.ProbeVia -like '直连*') {
