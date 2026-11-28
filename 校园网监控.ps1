@@ -1422,6 +1422,7 @@ function Get-AccelState {
     $notes = @()
 
     $adapterQuiet = ''
+    $whenProcSeen = ''   # whenproc 命中的辅助进程名（留作证据文案用）
 
     # 日志停更（由 ini 的 stale=<分钟> 控制）：加速器异常断开时常常不写停止行，
     # 光看最后一条「加速成功」会永远卡在「加速中」。停更超过 stale 分钟就不敢下结论。
@@ -1438,6 +1439,30 @@ function Get-AccelState {
             }
             if (-not $alive) { continue }
         }
+
+        # ── 辅助进程判据（可选）──────────────────────────────────────────────
+        # UU 这类「进程内代理」不建隧道网卡、日志是 hex 密文、本地接口要鉴权，
+        # 但它加速时会拉起一个只在加速期间存在的辅助进程（UU 是 uu_neths_helper.exe）。
+        # ini 里写 whenproc=<进程名正则> 就能判，退出即消失（2026-11-28 实测 2 秒内复现）。
+        # 只在「没有隧道网卡强信号」时生效 —— 路由模式要显示成「加速中·路由模式」，不能被盖掉。
+        if ($ad.whenproc -and $sig.Level -ne 'strong') {
+            $hitHelper = @()
+            foreach ($wn in (@([string]$ad.whenproc) -split '\|')) {
+                $wnm = [System.IO.Path]::GetFileNameWithoutExtension($wn.Trim())
+                if ([string]::IsNullOrWhiteSpace($wnm)) { continue }
+                $hitHelper += @(Get-Process -Name $wnm -ErrorAction SilentlyContinue)
+            }
+            if ($hitHelper.Count -gt 0) {
+                $vendor       = [string]$ad.name
+                $whenProcSeen = ('{0}(PID {1})' -f $hitHelper[0].ProcessName, $hitHelper[0].Id)
+                if (-not $ad.logpath -and -not $ad.logname) { continue }
+            } elseif (-not $ad.logpath -and -not $ad.logname) {
+                # 配了 whenproc 却没配日志：辅助进程不在 = 可以确定此刻没在加速
+                $adapterQuiet = [string]$ad.name
+                continue
+            }
+        }
+
         $p = Resolve-AccelLogPath -Adapter $ad
         if ([string]::IsNullOrWhiteSpace($p)) { continue }
         $s = Read-AccelLogState -Adapter $ad -Path $p
@@ -1526,8 +1551,10 @@ function Get-AccelState {
         # 适配器日志明确说在加速 —— 这条比网卡证据更直接
         $connected = $true
         if ($vmode) { $label = ('加速中·{0}·{1}' -f $vendor, $vmode) } else { $label = ('加速中·{0}' -f $vendor) }
-        if ($sig.Level -eq 'none') {
-            $notes += '日志说在加速，但网卡上看不到隧道 —— 多数进程模式就这样，只接管指定游戏的进程，脚本自己的包不进隧道'
+        if ($whenProcSeen) {
+            $notes += ('依据是它的辅助进程 {0} 正在跑 —— 这类加速器不建隧道网卡、日志又加密，进程存在与否是系统层唯一可靠的信号' -f $whenProcSeen)
+        } elseif ($sig.Level -eq 'none') {
+            $notes += '日志显示在加速，但网卡上看不到隧道 —— 多数进程模式就这样，只接管指定游戏的进程，脚本自己的包不进隧道'
         }
     } elseif ($sig.ReverseProxy) {
         # 反代型：只把域名指向本机再本地反代，不动路由、不动网卡
@@ -1652,6 +1679,7 @@ function Get-AccelState {
         if ($vendor)    { $parts += [string]$vendor }
         if ($transport) { $parts += $transport }
         if ($vmode -and ([string]$vmode -ne $transport)) { $parts += [string]$vmode }
+
         $label = ($parts -join '·')
     }
 
