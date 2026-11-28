@@ -889,13 +889,21 @@ function Get-AccelProcess {
                 $strong = $true
             }
         }
-        # ④ 本地代理中转（必须同时在境外有 ≥3 条连接，否则迅雷、Steam 全中）
+        # ④ 本地代理中转：有别的进程连进它在本机的回环端口。
+        #    这一条分两档，是 2026-11-29 实测逍遥之后才分开的：
+        #      · 只算弱证据（1 分）：迅雷、Steam 也有别的进程连它们的回环端口，但这条确实说明
+        #        「这个进程在当本地代理」。逍遥的 xiaoyao_booster.exe 就靠这一分才列得出来 ——
+        #        它没窗口、没 SDK 模块、也没日志，光靠路径只有 1 分，凑不到 2 分就不显示。
+        #      · 同时在境外有 ≥3 条连接，才算强证据：那才像「把流量转出去」的加速器。
         if ($myId -gt 0 -and $intoCnt.ContainsKey($myId) -and [int]$intoCnt[$myId] -ge 1) {
             $fc = 0
             if ($foreignCnt.ContainsKey($myId)) { $fc = [int]$foreignCnt[$myId] }
             if ($fc -ge 3) {
                 [void]$hits.Add(('本地代理中转（{0} 个进程连入、{1} 条境外连接）' -f $intoCnt[$myId], $fc))
                 $strong = $true
+            } else {
+                [void]$hits.Add(('本地代理（{0} 个进程连入）' -f $intoCnt[$myId]))
+                $weakCnt++
             }
         }
 
@@ -1203,6 +1211,11 @@ function Resolve-AccelLogPath {
     }
 
     # 2) 进程正在跑就从它的 exe 目录（及上一层）往下找日志文件名，只挖 3 层，别把磁盘扫穿
+    #    但 ini 里一条日志规则都没写（纯 whenproc 型）时必须直接返回空：
+    #    否则 $logName 退化成 '*.log'，从「exe 目录的上一层」开始递归 —— 而 D:\app\jsqcs 是十几家共用的目录，
+    #    2026-11-29 实测就是这么把 TM 的 tm_*.log 认成了「逍遥加速器」的日志；
+    #    更早还让 DeepSeek Harness 自己继承了 CC 的 NetworkMode.log。没声明日志，就不该替它猜日志。
+    if (-not $rawName -and -not $rawPath) { return '' }
     $logName = if ($rawName) { [string]$rawName } else { '*.log' }
     if ($Adapter.process) {
         foreach ($pn in (@([string]$Adapter.process) -split '\|')) {
@@ -2214,7 +2227,7 @@ function Show-AccelProbe {
             $prRows += ,@($nm, [string]$p.Kind, $why, [string]$p.Path)
         }
         Write-Table -Header @('进程', '状态', '依据', '路径') -Align @('Left', 'Left', 'Left', 'Left') -Rows $prRows
-        Write-C '      依据＝凭什么认定它是加速器：名称＝路径或进程名命中名单；引擎＝它自己加载了某家 SDK 的公共组件（零件名，不是厂商名）；标题＝窗口标题含「加速器 / VPN」（仅旁证，不单独认定）；本地代理中转＝有别的进程连它的回环端口、且它在境外有 ≥3 条连接。' 'DarkGray'
+        Write-C '      依据＝凭什么认定它是加速器：名称＝路径或进程名命中名单；引擎＝它自己加载了某家 SDK 的公共组件（零件名，不是厂商名）；标题＝窗口标题含「加速器 / VPN」（仅旁证，不单独认定）；本地代理＝有别的进程连它的回环端口（弱证据）；本地代理中转＝再加「境外已建立 ≥3 条」（强证据）。' 'DarkGray'
         Write-C '      已打开＝有窗口，软件正开着；后台服务＝随系统启动的服务，软件本身没打开；无界面＝开着但没有主窗口。' 'DarkGray'
         Write-C '      ×N＝同一个 exe 起了 N 个进程（Electron 类界面常见），按路径合并成一行；只要有任意一个带窗口就算「已打开」。' 'DarkGray'
     } else {
