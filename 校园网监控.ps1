@@ -2125,6 +2125,110 @@ function Get-AccelState {
     }
 }
 
+function Get-AccelRoster {
+    <#  逐家列出「此刻在场的加速器」，一家一行，互不覆盖（v11.4）。
+
+        以前只有一个总状态：多家同时开着时，后判出来的会把前面的盖掉 ——
+        2026-11-29 老板同时开 CC / TM / 古怪 / UU 四家 + ZeroTier，
+        脚本只显示了 ZeroTier 那一条，其余四家一个都没露头。
+
+        这里不做全局推断，只逐家回答两件事：它的进程在不在、它自己的日志说什么。
+        读不出日志的（UU / 逍遥这类加密或无日志的）如实写「状态未知」，不猜。
+    #>
+    $rows  = New-Object System.Collections.ArrayList
+    $procs = @(Get-Process -ErrorAction SilentlyContinue)
+
+    foreach ($ad in @(Get-AccelAdapterList)) {
+        # ini 里写的是「XianNiu.exe」这种文件名，而 Get-Process 的 ProcessName 没有扩展名 ——
+        # 直接比会永远不相等（v11.4 第一版就栽在这，表里一家都没出来）。
+        # ini 的 process 可能写成「GuGuai.exe|gglauncher.exe|guguaiwebhelper.exe」这种竖线分隔的多个名字，
+        # 而且写的是带扩展名的文件名，而 Get-Process 的 ProcessName 没有扩展名 —— 两边都要处理：
+        # 只处理一边就会出现「整家漏掉」或「永远不相等」（v11.4 前两版分别栽在这两件事上）。
+        $pnList = @(([string]$ad.process) -split '\|' |
+                    ForEach-Object { [System.IO.Path]::GetFileNameWithoutExtension($_.Trim()) } |
+                    Where-Object { $_ -ne '' })
+        $wpList = @(([string]$ad.whenproc) -split '\|' |
+                    ForEach-Object { [System.IO.Path]::GetFileNameWithoutExtension($_.Trim()) } |
+                    Where-Object { $_ -ne '' })
+
+        $run = @()
+        if ($pnList.Count -gt 0) { $run  = @($procs | Where-Object { $pnList -contains $_.ProcessName }) }
+        $wRun = @()
+        if ($wpList.Count -gt 0) { $wRun = @($procs | Where-Object { $wpList -contains $_.ProcessName }) }
+        $wok = ($wRun.Count -gt 0)
+        if ($run.Count -eq 0 -and -not $wok) { continue }
+
+        $hasRule = (([string]$ad.logname) -ne '') -or (([string]$ad.logpath) -ne '')
+        $st      = $null
+        if ($hasRule) {
+            $lp = (Resolve-AccelLogPath -Adapter $ad)
+            if ($lp) { $st = Read-AccelLogState -Adapter $ad -Path $lp }
+        }
+
+        if ($wok) {
+            $state = '加速中'
+            $why   = ('辅助进程 {0} 在跑' -f ([string]$wRun[0].ProcessName))
+        } elseif ($wpList.Count -gt 0 -and -not $hasRule) {
+            # 这类只认「辅助进程」一个信号（UU / 逍遥）：辅助进程不在 = 没在加速。
+            # 不能说成「未适配日志」—— 适配规则是有的，只是它本来就不写日志。
+            $state = '已运行·未加速'
+            $why   = ('辅助进程 {0} 没在跑（这家没有可读日志，只认这个信号）' -f ($wpList -join ' / '))
+        } elseif ($st -and $st.Note) {
+            $state = '已运行·状态未知'
+            $why   = [string]$st.Note
+        } elseif ($st -and $st.Connected) {
+            $state = '加速中'
+            $why   = '它的日志里最后一条是「加速成功」'
+        } elseif ($st) {
+            $state = '已运行·未加速'
+            $why   = '它的日志里最后一条是停止'
+        } else {
+            $state = '已运行·未适配日志'
+            $why   = '日志读不出来（没有适配规则，或文件不在）'
+        }
+
+        $extra = @()
+        if ($st) {
+            if ($st.Game)   { $extra += ('游戏 ' + [string]$st.Game) }
+            if ($st.Region) { $extra += ('区服 ' + [string]$st.Region) }
+            if ($st.Node)   { $extra += ('节点 ' + [string]$st.Node) }
+            if ($st.Mode)   { $extra += ('模式 ' + [string]$st.Mode) }
+        }
+        if ($extra.Count -gt 0) { $why = $why + '；' + ($extra -join '；') }
+
+        [void]$rows.Add([pscustomobject]@{
+            Vendor = [string]$ad.name
+            Type   = '加速器'
+            State  = $state
+            Why    = $why
+        })
+    }
+    return @($rows)
+}
+
+function Write-AccelRoster {
+    <#  把 Get-AccelRoster 的结果（可再并上 VPN 进程行）打成一张表。 #>
+    param($Rows, $ExtraRows = @())
+
+    $all = New-Object System.Collections.ArrayList
+    foreach ($r in @($Rows))     { if ($r) { [void]$all.Add($r) } }
+    foreach ($r in @($ExtraRows)) { if ($r) { [void]$all.Add($r) } }
+    if ($all.Count -eq 0) { return }
+
+    $rows  = @()
+    $color = @()
+    foreach ($r in $all) {
+        $rows += ,@([string]$r.Vendor, [string]$r.Type, [string]$r.State, [string]$r.Why)
+        $c = 'Gray'
+        if ([string]$r.State -like '加速中*') { $c = 'Green' }
+        elseif ([string]$r.State -like '*未知*') { $c = 'DarkYellow' }
+        elseif ([string]$r.State -like '*未加速*') { $c = 'Yellow' }
+        $color += $c
+    }
+    # Write-Table 的 -Align 必须给：不给的话 $Align 是 $null，$Align[$i] 取到空、整张表渲染成空白行
+    Write-Table -Header @('厂商', '类型', '此刻状态', '依据 / 细节') -Align @('Left', 'Left', 'Left', 'Left') -Rows $rows -RowColors $color -Indent 2
+}
+
 function Get-TunnelTraffic {
     <#  隧道建好了 ≠ 流量在里面。
         隧道型加速器是按目标分流的：只有目的地落在分流路由里的连接，才会用隧道网卡的地址发起。
@@ -2336,6 +2440,23 @@ function Show-AccelProbe {
                 -Align  @('Left', 'Right', 'Left', 'Right', 'Left') -Rows $rows
     Write-C '      提示：接口类型 71=无线 6=有线 131=隧道 23=PPP 53=厂商虚拟' 'DarkGray'
 
+    # 逐家列出在场的加速器（v11.4）：老板实测同时开 4 家 + VPN 时，以前只显示一家。
+    $roster = @(Get-AccelRoster)
+    $vpnRows = @()
+    foreach ($pp in @($procs | Where-Object { [string]$_.Type -eq 'VPN' })) {
+        $vpnRows += [pscustomobject]@{
+            Vendor = [string]$pp.Name
+            Type   = 'VPN'
+            State  = '进程在跑'
+            Why    = ('依据：' + [string]$pp.Why)
+        }
+    }
+    if (($roster.Count + $vpnRows.Count) -gt 0) {
+        Write-Host ''
+        Write-C ('  ── 在场的加速器 / VPN（{0} 家）──' -f ($roster.Count + $vpnRows.Count)) 'Cyan'
+        Write-AccelRoster -Rows $roster -ExtraRows $vpnRows
+        Write-C '      这张表逐家回答「它在不在跑、它自己说没说在加速」；下面的「疑似进程」表讲的是凭什么认定它是加速器。' 'DarkGray'
+    }
     $procs = @(Get-AccelProcess)
     Write-Host ''
     Write-C '  ── 疑似加速器 / VPN 进程 ──' 'Cyan'
@@ -2782,8 +2903,17 @@ function Show-Status {
         $np = @(([string]$acc.Note) -split '；' | Where-Object { -not [string]::IsNullOrWhiteSpace($_) })
         if ($np.Count -gt 0) {
             Write-C ("  加速器注 : {0}" -f $np[0]) 'DarkGray'
-            for ($ni = 1; $ni -lt $np.Count; $ni++) { Write-C ("             {0}" -f $np[$ni]) 'DarkGray' }
-        }
+            for ($ni = 1; $ni -lt $np.Count; $ni++) { Write-C ("             {0}" -f $np[$ni]) 'DarkGray' }
+        }
+    }
+
+    # 多家同时在场时逐个列出来（v11.4）。只有一家就省掉这张表 —— 上面那些行已经把
+    # 游戏 / 节点 / 服务器 / 出口都写全了，再列一遍是重复。
+    $roster = @(Get-AccelRoster)
+    if ($roster.Count -ge 2) {
+        Write-Host ''
+        Write-C ('  同时在场的加速器：{0} 家（上面只展开了其中一家）' -f $roster.Count) 'Cyan'
+        Write-AccelRoster -Rows $roster
     }
 
     if (Test-Path $LogCsv) {
