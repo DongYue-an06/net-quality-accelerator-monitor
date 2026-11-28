@@ -77,7 +77,8 @@
      空口丢包    网关和公网在同一轮都丢包
      出口抖动    抖动 >60ms，但网关没跟着卡（卡点在路由器之后）
      出口延迟高  平均延迟 >80ms，但不丢包
-     出口拥塞    公网丢包 ≥10%，或平均延迟 >80ms 且丢包
+     出口丢包    公网丢包 ≥10%，但平均延迟 ≤80ms
+     出口拥塞    公网平均延迟 >80ms 且丢包 ≥10%
      空口拥塞    同上，但网关（宿舍 AP）也在同时变慢/丢包 —— 卡在最后一跳
      空口延迟高  公网延迟 >80ms，且网关跟着一起高
      无法探测    20 个包一个都没回来
@@ -487,7 +488,7 @@ function Get-Verdict {
     }
 
     # 抖动大：先判断是不是空口（两侧同一时刻被打断），再退回出口。
-    # 顺序很重要 —— 「空口丢包」必须排在「丢包≥10% 就算出口拥塞」前面，
+    # 顺序很重要 —— 「空口丢包」必须排在「丢包≥10% 就算出口丢包」前面，
     # 否则两侧一起丢包会被误判成出口的问题。
     if ($jitter -gt 60) {
         if ($HasGateway -and $gwLoss -gt 0 -and $loss -gt 0) { return '空口丢包' }
@@ -498,7 +499,7 @@ function Get-Verdict {
 
     if ($loss -ge 10) {
         if ($gwBad) { return '空口丢包' }
-        return '出口拥塞'
+        return '出口丢包'
     }
     # 5%（20 包丢 1 个）算正常 —— 这是 WiFi 上的常态噪声，不是「抖动」也不是「拥塞」。
     # 2026-11-27 实测：146 轮里有 78 轮只是丢了 1 个包、抖动才 4-5ms，
@@ -2413,6 +2414,11 @@ function Show-Status {
         Write-C ("  服务器   : {0}" -f (& $dash $acc.Server))
         Write-C ("  加速出口 : {0}" -f (& $dash $acc.EgressIp))
         Write-C ("  探测走   : {0}" -f $acc.ProbeVia)
+        # 加速中但探测包没进隧道 —— 这时「最近 5 轮」的延迟测的是原始链路，
+        # 不是游戏流量走的那条加速链路，不说清楚会被当成「加速后还这么慢」。
+        if ($acc.ProbeVia -like '直连*') {
+            Write-C "  提示     : 加速中，但探测包走的是直连 —— 下面最近几轮是你的原链路，不代表游戏链路" 'DarkYellow'
+        }
     }
     if (@($acc.Signals.Evidence).Count -gt 0) {
         Write-C ("  判定依据 : {0}" -f (@($acc.Signals.Evidence) -join '；')) 'DarkGray'
@@ -2563,7 +2569,7 @@ function Show-Report {
     Write-Host ""
 
     # ── 判定分布 ──
-    $order = @('正常', '轻微抖动', '空口尖峰', '空口丢包', '空口拥塞', '空口延迟高', '出口抖动', '出口延迟高', '出口拥塞', 'WiFi空口异常', '无法探测')
+    $order = @('正常', '轻微抖动', '空口尖峰', '空口丢包', '空口拥塞', '空口延迟高', '出口抖动', '出口延迟高', '出口丢包', '出口拥塞', 'WiFi空口异常', '无法探测')
 
     $counts = @{}
     foreach ($r in $rows) {
@@ -3007,7 +3013,7 @@ elseif ($lb -like '已运行*')                      { $bk = '加速器在跑' }
     Write-C "  -- 结论 --" 'Cyan'
 
     $cAir  = (ToInt $counts['空口尖峰']) + (ToInt $counts['空口丢包']) + (ToInt $counts['空口拥塞']) + (ToInt $counts['空口延迟高']) + (ToInt $counts['WiFi空口异常'])
-    $cExit = (ToInt $counts['出口抖动']) + (ToInt $counts['出口延迟高']) + (ToInt $counts['出口拥塞'])
+    $cExit = (ToInt $counts['出口抖动']) + (ToInt $counts['出口延迟高']) + (ToInt $counts['出口丢包']) + (ToInt $counts['出口拥塞'])
     $cMild = ToInt $counts['轻微抖动']
     $cCong = ToInt $counts['出口拥塞']
 
@@ -3058,10 +3064,11 @@ elseif ($lb -like '已运行*')                      { $bk = '加速器在跑' }
     Write-C "  空口丢包    同一轮两侧都丢包 —— 真掉包要重传，游戏里表现为瞬移、打不中。" 'Gray'
     Write-C "  空口拥塞    公网延迟 >80ms 且丢 ≥10%，网关也 ≥60ms 或丢 ≥10% —— 持续堵死，整局发飘。" 'Gray'
     Write-C "  空口延迟高  延迟 >80ms、网关也跟着高，但丢包不多 —— 排队久，画面还是连续的。" 'Gray'
-    Write-C "  出口拥塞    网关正常、只有公网丢 ≥10% —— 卡在校门那头，换 WiFi 位置没用。" 'Gray'
+    Write-C "  出口丢包    网关正常、只有公网丢了 ≥10%，但延迟不高 —— 出口掉了几个包，换 WiFi 位置没用。" 'Gray'
+    Write-C "  出口拥塞    网关正常、公网延迟 >80ms 且丢 ≥10% —— 出口是真的堵了。" 'Gray'
     Write-C "  出口延迟高  网关正常、只有公网延迟 >80ms —— 运营商或更远。" 'Gray'
     Write-C "  出口抖动    网关正常、只有公网抖动 >60ms —— 出门那段线路不稳。" 'Gray'
-    Write-C "  轻微抖动    抖动 25~60ms，或者丢了 2 个包以上（≥10%）—— 无线本来就会有一点，不用管。" 'Gray'
+    Write-C "  轻微抖动    抖动 25~60ms 且丢包 ≤5% —— 无线本来就会有一点，不用管。" 'Gray'
     Write-C "              丢 1 个包（5%）不算异常：20 个包里偶发丢 1 个是 WiFi 的常态噪声。" 'DarkGray'
     Write-C "  正常        抖动 ≤25ms 且零丢包。" 'Gray'
     Write-C "  无法探测    20 个包一个都没回来 —— 目标屏蔽 ICMP，或者彻底断网。" 'Gray'
