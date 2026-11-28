@@ -545,6 +545,17 @@ $VirtExcludeHints = 'hyper-v|vethernet|virtualbox|vmware|docker|wsl|loopback|npc
 
 # 「疑似加速器进程」的路径关键词。只用于提示，不参与判定。
 $AccelProcHints = '加速|网游|accelerator|gameboost|game booster|vpn|tunnel|proxy|clash|v2ray|wireguard|openvpn|leigod|雷神|奇游|qiyou|biubiu|etalien|alien|bmoptimizer|networkdaemon|guguai|古怪|xunyou|迅游|uu_|uu\.exe|netease|网易|heybox|小黑盒|xlacc|迅雷|glacc|给梨|ybb|游帮帮|xianniu|鲜牛|akplatform|ttvoice'
+# 明确「不做日志适配器」的加速器：本机没有任何能读的状态源，把原因写在这里，
+# 免得以后每隔一阵又去翻一遍日志。这里只登记事实，不参与任何判定。
+$AccelNoAdapter = @(
+    [pscustomobject]@{
+        name    = '外星仔'
+        process = 'etalien'
+        reason  = '它自己的日志里只有一句 init!，不建网卡、不改路由、不加只在加速时才有的临时进程'
+        reason2 = '驱动 wxrjsqxyz 常驻不卸载，重定向贴在游戏进程自己身上（Redirector.dll），加速与不加速时本机看起来一模一样'
+        limit   = '所以只能判「客户端在跑」，判不出「此刻在不在加速」'
+    }
+)
 
 function Get-VpnSignal {
     <#  只看本机有没有「流量被第三方接管」的通用证据。
@@ -1970,16 +1981,20 @@ function Show-AccelProbe {
     Write-Host ''
     Write-C '  ── 已安装的日志适配器 ──' 'Cyan'
     $adapters = @(Get-AccelAdapterList)
+    # 厂商名先按显示宽度补齐，保证「日志：」落在同一列（中文 2 格、英文 1 格）
+    $adNameW = 6
+    foreach ($ad0 in $adapters) {
+        $w0 = Get-DisplayWidth ([string]$ad0.name)
+        if ($w0 -gt $adNameW) { $adNameW = $w0 }
+    }
+    foreach ($na0 in $AccelNoAdapter) {
+        $w0 = Get-DisplayWidth ([string]$na0.name)
+        if ($w0 -gt $adNameW) { $adNameW = $w0 }
+    }
     if ($adapters.Count -eq 0) {
         Write-C ('      一个都没有。目录：{0}' -f $AccelAdapterDir) 'Gray'
         Write-C '      这不影响监测和报告 —— 适配器只是让报告能多出「游戏名 / 节点 / 出口 IP」' 'DarkGray'
     } else {
-        # 厂商名先按显示宽度补齐，保证「日志：」落在同一列（中文 2 格、英文 1 格）
-        $adNameW = 6
-        foreach ($ad0 in $adapters) {
-            $w0 = Get-DisplayWidth ([string]$ad0.name)
-            if ($w0 -gt $adNameW) { $adNameW = $w0 }
-        }
         foreach ($ad in $adapters) {
             $nm = Format-Cell -Text ([string]$ad.name) -Width $adNameW
             $lp = Resolve-AccelLogPath -Adapter $ad
@@ -1991,6 +2006,16 @@ function Show-AccelProbe {
                 Write-C ('      {0}   日志：没找到（试试手动指定路径）' -f $nm) 'Yellow'
             }
         }
+    }
+
+    foreach ($na in $AccelNoAdapter) {
+        $nw = Format-Cell -Text ([string]$na.name) -Width $adNameW
+        $blank = ' ' * $adNameW
+        $onNow = @($procs | Where-Object { [string]$_.Name -match ([string]$na.process) }).Count -gt 0
+        if ($onNow) { $stTxt = '客户端现在开着' } else { $stTxt = '客户端现在没开' }
+        Write-C ('      {0}   日志：无 —— {1}' -f $nw, $na.reason) 'Gray'
+        Write-C ('      {0}   {1}' -f $blank, $na.reason2) 'Gray'
+        Write-C ('      {0}   → {1}（{2}）' -f $blank, $na.limit, $stTxt) 'DarkGray'
     }
 
     $disc = @(Get-AccelDiscoveredLog)
