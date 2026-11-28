@@ -1702,8 +1702,36 @@ function Format-GeoPlace {
     return ''
 }
 
-function Resolve-IpPlace {
-    <#  查归属地：内存 → 文件缓存 → 联网。返回 $null 表示「这次没查到」。 #>
+function Invoke-IpApiLookup {
+    <#  用 curl.exe 在**本进程之外**取一次 JSON；取不到返回 $null。
+
+        为什么不用 Invoke-RestMethod：2026-11-29 05:16:41 监控进程被 .NET Sockets 里的一次
+        原生访问越界直接杀掉（Application 日志 .NET Runtime 1026，栈在
+        System.Net.Sockets…SocketDelegateHelper.ConnectEx），PowerShell 层什么都抓不到 ——
+        try/catch 对原生崩无效。这条 HTTP 查询是整个脚本里唯一会建 socket 的地方，
+        挪到子进程里，崩也只崩子进程，监控还能继续跑。 #>
+    param([string]$Url)
+
+    $curl = Join-Path $env:SystemRoot 'System32\curl.exe'
+    if (-not (Test-Path -LiteralPath $curl)) { return $null }
+
+    $tmp = [IO.Path]::Combine([IO.Path]::GetTempPath(), ('dsh-ipapi-' + [Guid]::NewGuid().ToString('N') + '.json'))
+    try {
+        # 不用管道接 stdout：管道会把 UTF-8 中文按控制台编码转一道，
+        # 落文件再按 UTF-8 读，城市名才不会被转成乱码。
+        $null = & $curl -s --max-time 6 -o $tmp $Url 2>$null
+        if (-not (Test-Path -LiteralPath $tmp)) { return $null }
+        $raw = [IO.File]::ReadAllText($tmp, $Utf8NoBom)
+        if ([string]::IsNullOrWhiteSpace($raw)) { return $null }
+        return ($raw | ConvertFrom-Json)
+    } catch {
+        return $null
+    } finally {
+        Remove-Item -LiteralPath $tmp -Force -ErrorAction SilentlyContinue
+    }
+}
+
+function Resolve-IpPlace {    <#  查归属地：内存 → 文件缓存 → 联网。返回 $null 表示「这次没查到」。 #>
     param([string]$Ip, [bool]$AllowQuery = $true)
 
     if ($script:GeoMem.ContainsKey($Ip)) { return $script:GeoMem[$Ip] }
@@ -1726,7 +1754,7 @@ function Resolve-IpPlace {
     $geo = $null
     try {
         $url = 'http://ip-api.com/json/{0}?fields=status,country,regionName,city,isp&lang=zh-CN' -f $Ip
-        $j = Invoke-RestMethod -Uri $url -TimeoutSec 6 -ErrorAction Stop
+        $j = Invoke-IpApiLookup -Url $url
         if ($j -and ([string]$j.status -eq 'success')) {
             $geo = [pscustomobject]@{
                 Ip = $Ip; Country = [string]$j.country; Region = [string]$j.regionName
