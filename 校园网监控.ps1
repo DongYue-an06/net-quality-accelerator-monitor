@@ -570,7 +570,7 @@ $VpnNameHints = 'vpn|tunnel|\btun\b|\btap\b|wireguard|openvpn|pptp|l2tp|sstp|sof
 $VirtExcludeHints = 'hyper-v|vethernet|virtualbox|vmware|docker|wsl|loopback|npcap|teredo|isatap|bluetooth|蓝牙|mihomo'
 
 # 「疑似加速器进程」的路径关键词。只用于提示，不参与判定。
-$AccelProcHints = '加速|网游|accelerator|gameboost|game booster|vpn|tunnel|proxy|clash|v2ray|wireguard|openvpn|leigod|雷神|奇游|qiyou|biubiu|etalien|alien|bmoptimizer|networkdaemon|guguai|古怪|xunyou|迅游|uu_|uu\.exe|netease|网易|heybox|小黑盒|xlacc|迅雷|glacc|给梨|ybb|游帮帮|xianniu|鲜牛|akplatform|ttvoice|ccspeed|ccjs'
+$AccelProcHints = '加速|网游|accelerator|gameboost|game booster|vpn|tunnel|proxy|clash|v2ray|wireguard|openvpn|leigod|雷神|奇游|qiyou|biubiu|etalien|alien|bmoptimizer|networkdaemon|guguai|古怪|xunyou|迅游|uu_|uu\.exe|netease|网易|heybox|小黑盒|xlacc|迅雷|glacc|给梨|ybb|游帮帮|xianniu|鲜牛|akplatform|ttvoice|ccspeed|ccjs|tmplatform'
 # 明确「不做日志适配器」的加速器：本机没有任何能读的状态源，把原因写在这里，
 # 免得以后每隔一阵又去翻一遍日志。这里只登记事实，不参与任何判定。
 $AccelNoAdapter = @(
