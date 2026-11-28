@@ -586,6 +586,9 @@ $AccelProcHints = '加速|网游|accelerator|gameboost|game booster|vpn|tunnel|p
 $VpnProcHints = '(?i)(openvpn|wireguard|wg\.exe|wintun|tap-windows|softether|tailscale|zerotier|netbird|cloudflare.?warp|warp-svc|1\.1\.1\.1|clash|mihomo|v2ray|xray|sing-box|nekoray|hiddify|qv2ray|shadowsocks|ss-local|trojan|anyconnect|openconnect|forticlient|globalprotect|forti?vpn|nordvpn|expressvpn|surfshark|protonvpn|windscribe|astrill|purevpn|ipvanish|hide\.me|tunnelbear|hotspot.?shield|ivacy|mullvad|letsvpn|astrillvpn|psiphon|latern|\bvpn\w*)'
 # VPN 的路径词（比加速器那套多几个技术型关键词）
 $VpnPathTokens = '(?i)(openvpn|wireguard|wintun|softether|tailscale|zerotier|clash|mihomo|v2ray|xray|sing-?box|nekoray|hiddify|shadowsocks|trojan|anyconnect|openconnect|forticlient|globalprotect|vpn)'
+# 只出现在 VPN / 代理类产品里的词。用来把「VPN 隧道」和「游戏加速器隧道」分开（v11.3）：
+# 两者都建网卡、都改路由，但结论里说成「加速中」会让老板以为有游戏加速器在给他提速。
+$VpnTunnelHints = '(?i)(zerotier|tailscale|wireguard|openvpn|softether|netbird|clash|mihomo|v2ray|xray|sing-?box|shadowsocks|trojan|anyconnect|openconnect|forticlient|globalprotect|pptp|l2tp|sstp|warp)'
 # 「加速器 + VPN」合起来的路径词：模块路径归属判据要用（E5）
 $AccelOrVpnPathTokens = '(?i)(jsq|jiasu|jiasuqi|accel|accelerat|booster|speedup|speed ?up|vpn|qihang|openvpn|wireguard|wintun|softether|tailscale|zerotier|clash|mihomo|v2ray|xray|sing-?box|nekoray|hiddify|shadowsocks|trojan|anyconnect|openconnect|forticlient|globalprotect)'
 
@@ -631,6 +634,7 @@ function Get-VpnSignal {
     $hits      = New-Object System.Collections.ArrayList
     $strong    = $false
     $weak      = $false
+    $vpnTun    = $false
 
     foreach ($a in @(Get-NetAdapter -ErrorAction SilentlyContinue | Where-Object { $_.Status -eq 'Up' })) {
         $why = @()
@@ -654,14 +658,29 @@ function Get-VpnSignal {
         # (4) 分流膨胀：一张网卡挂上百条明细路由，说明有东西在按目标分流
         $rc = @(Get-NetRoute -InterfaceIndex $a.ifIndex -ErrorAction SilentlyContinue).Count
         if ($rc -ge 100) { $why += ('路由 {0} 条' -f $rc) }
+        # 2026-11-29 实测：ZeroTier 加入网络但还没被授权时，网卡已经 Up、名字也像隧道，
+        # 却只有 169.254 链路本地地址、根本没承载流量 —— 旧逻辑凭名字就给 strong，报出「加速中·路由模式」。
+        # 所以「名字」单独一条不算强证据，必须有真实地址或别的硬特征。
+        $hasRealIp = ($ip4.Count -gt 0)
+        $hardHit   = ($prefix -ge 30) -or (@(131, 23, 53) -contains $ityp) -or ($rc -ge 100)
+        $isVpnNic  = (($a.Name -match $VpnTunnelHints) -or ($a.InterfaceDescription -match $VpnTunnelHints))
 
         if ($why.Count -gt 0) {
+            # 名字像隧道、但网卡上没有任何真实 IPv4（只有 169.254）= 隧道建好了却没连上/没被授权
+            $thisStrong = ($hardHit -or $hasRealIp)
             [void]$hits.Add([pscustomobject]@{
                 Name = $a.Name; Desc = $a.InterfaceDescription; ifIndex = [int]$a.ifIndex
                 Type = $ityp; Prefix = $prefix; Routes = $rc; Why = ($why -join '、')
+                Strong = $thisStrong; Vpn = $isVpnNic
             })
-            [void]$evidences.Add(('网卡「{0}」：{1}' -f $a.Name, ($why -join '、')))
-            $strong = $true
+            if ($thisStrong) {
+                [void]$evidences.Add(('网卡「{0}」：{1}' -f $a.Name, ($why -join '、')))
+                $strong = $true
+                if ($isVpnNic) { $vpnTun = $true }
+            } else {
+                [void]$evidences.Add(('网卡「{0}」：{1} —— 但这张网卡没有可用地址（只有 169.254 链路本地），可能没连上或没被授权，不算在承载流量' -f $a.Name, ($why -join '、')))
+                $weak = $true
+            }
         } elseif (($a.Virtual -eq $true) -and -not ($a.InterfaceDescription -match $VirtExcludeHints)) {
             [void]$hits.Add([pscustomobject]@{
                 Name = $a.Name; Desc = $a.InterfaceDescription; ifIndex = [int]$a.ifIndex
@@ -744,6 +763,7 @@ function Get-VpnSignal {
         DefaultOnTunnel  = $defaultOnTunnel
         HostsCount       = $hostsCount
         ReverseProxy     = $reverseProxy
+        VpnTunnel        = $vpnTun
         EdgeText         = $edgeText
         Evidence         = @($evidences)
     }
@@ -1934,8 +1954,16 @@ function Get-AccelState {
         $notes += '这类工具只改域名指向 + 本机反代，不改 IP 路由 —— 本报告的延迟/丢包与没开它时一样，别和隧道型加速器横着比'
     } elseif ($sig.Level -eq 'strong') {
         $connected = $true
-        $label = '加速中'
-        $notes += '看到隧道迹象，但没有可用的加速器日志 —— 认不出是哪家，也拿不到节点名'
+        if ($sig.VpnTunnel) {
+            # VPN / 组网工具（ZeroTier、Tailscale、WireGuard 一类）也会建隧道网卡、也改路由。
+            # 它确实在接管流量，但**不是游戏加速器** —— 说成「加速中·路由模式」会被当成给游戏提速了（v11.3）。
+            $vpnNic = (@($sig.Adapters | Where-Object { $_.Vpn -eq $true } | ForEach-Object { $_.Name }) -join '、')
+            $label = '疑似 VPN 隧道'
+            $notes += ('看到 VPN 隧道网卡在承载流量（{0}）—— 这是 VPN / 组网工具，不是游戏加速器；它的延迟与丢包不代表游戏那一跳' -f $vpnNic)
+        } else {
+            $label = '加速中'
+            $notes += '看到隧道迹象，但没有可用的加速器日志 —— 认不出是哪家，也拿不到节点名'
+        }
     } elseif ($staleName) {
         # 客户端在跑、但日志已经停更很久 → 既不能说在加速，也不能说没加速。
         $label = ('不确定·{0}日志停更' -f $staleName)
