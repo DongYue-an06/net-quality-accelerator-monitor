@@ -1965,6 +1965,10 @@ function Get-AccelState {
     $transport = ''
     if ($sig.ReverseProxy)           { $transport = '反代型' }
     elseif ($sig.Level -eq 'strong') { $transport = '路由模式' }
+    # 用「辅助进程判据」认出来的适配器，本来就是因为「它不建隧道」才走这条路（日志不可读、网卡无痕），
+    # 所以它的接管方式可以直接定成进程模式；不能靠「反正机器上有某个 WFP 驱动在跑」去倒推 ——
+    # 这台机器常年挂着 6 家加速器的驱动，那样推出来的「进程模式」是蒙对的，不是判出来的。
+    elseif ($whenProcSeen)          { $transport = '进程模式' }
     elseif ($wfp.Running)            { $transport = '进程模式' }
 
     if ($label -like '加速中*') {
