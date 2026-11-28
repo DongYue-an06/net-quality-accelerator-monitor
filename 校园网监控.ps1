@@ -1040,6 +1040,17 @@ function Read-AccelLogState {
         return $st
     }
 
+    # 二进制日志（迅游的 sentry breadcrumb 是 msgpack 追加写、没有换行）按 UTF-8 解码会冒出
+    # U+FFFD，Convert-LogChunk 于是整体退回 GBK；而 GBK 会把 "\xA9" + "a" 这种字节对并成一个
+    # 汉字，把夹在中间的 ASCII 关键字吃掉 —— 结果 on/off 一条都匹配不上，被误判成「未加速」。
+    # 兜底：ASCII 关键字一条都没命中时，改用 Latin-1（每个字节一对一映射成字符，ASCII 一字不丢）。
+    if ($onRe -and $buf -and -not ($txt -match $onRe)) {
+        try {
+            $latin = [Text.Encoding]::GetEncoding(28591).GetString($buf)
+            if ($latin -match $onRe) { $txt = $latin }
+        } catch { $null = $_ }
+    }
+    $allLines = @($txt -split "`r?`n")
     $ev = New-Object System.Collections.ArrayList
     foreach ($ln in $allLines) {
         if ([string]::IsNullOrWhiteSpace($ln)) { continue }
@@ -1069,6 +1080,18 @@ function Read-AccelLogState {
     }
     if ($onIdx -lt 0) { if ($hintNote) { $st.Note = $hintNote }; return $st }        # 从来没出现过「加速成功」= 没在加速
     if ($onIdx -lt $offIdx) { if ($hintNote) { $st.Note = $hintNote }; return $st }  # 最后一条状态是「停止」
+    # 有些加速器的日志是「整段二进制追加、没有换行」的（迅游的 sentry breadcrumb 就是这样：
+    # 整个文件只有一行）。这种日志里 on 和 off 会落在同一行，行号比不出先后 —— 改按字符位置比。
+    if ($onIdx -eq $offIdx -and $offIdx -ge 0) {
+        $mo = [regex]::Matches($txt, $onRe)
+        $mf = [regex]::Matches($txt, $offRe)
+        if ($mo.Count -gt 0 -and $mf.Count -gt 0) {
+            if ($mo[$mo.Count - 1].Index -lt $mf[$mf.Count - 1].Index) {
+                if ($hintNote) { $st.Note = $hintNote }
+                return $st
+            }
+        }
+    }
     $st.Connected = $true
     # 从「加速成功」倒着走回本轮开头，每个字段只认离它最近的一次
     for ($i = $onIdx; $i -ge 0; $i--) {
