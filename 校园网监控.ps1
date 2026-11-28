@@ -1686,6 +1686,7 @@ function Get-AccelState {
     return [pscustomobject]@{
         Connected = $connected
         Label     = $label
+        WhenProc  = $whenProcSeen
         Vendor    = $vendor
         Mode      = $vmode
         Game      = $game
@@ -1782,7 +1783,7 @@ function Show-AccelProbe {
     Write-C ('  结论     : {0}' -f $acc.Label) $labelColor
     Write-C ('  第一层   : {0}' -f $layer1) 'Gray'
     # 辅助进程判据命中的时候，第二层其实不是「日志」认出来的，措辞要改，不然自相矛盾
-    if ($whenProcSeen) { $layer2 = ('辅助进程判据认出 {0}' -f $vendor) }
+    if ($acc.WhenProc) { $layer2 = ('辅助进程判据认出 {0}' -f $acc.Vendor) }
     Write-C ('  第二层   : {0}' -f $layer2) 'Gray'
     $layer3 = '没看到 hosts 劫持 / 本机反代'
     if ($sig.ReverseProxy) {
