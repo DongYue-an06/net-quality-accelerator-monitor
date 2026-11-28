@@ -1423,6 +1423,7 @@ function Get-AccelState {
 
     $adapterQuiet = ''
     $whenProcSeen = ''   # whenproc 命中的辅助进程名（留作证据文案用）
+    $whenProcCfg  = ''   # 配了 whenproc 的辅助进程名（不管此刻有没有命中）
 
     # 日志停更（由 ini 的 stale=<分钟> 控制）：加速器异常断开时常常不写停止行，
     # 光看最后一条「加速成功」会永远卡在「加速中」。停更超过 stale 分钟就不敢下结论。
@@ -1446,6 +1447,7 @@ function Get-AccelState {
         # ini 里写 whenproc=<进程名正则> 就能判，退出即消失（2026-11-28 实测 2 秒内复现）。
         # 只在「没有隧道网卡强信号」时生效 —— 路由模式要显示成「加速中·路由模式」，不能被盖掉。
         if ($ad.whenproc -and $sig.Level -ne 'strong') {
+            $whenProcCfg = [string]$ad.whenproc
             $hitHelper = @()
             foreach ($wn in (@([string]$ad.whenproc) -split '\|')) {
                 $wnm = [System.IO.Path]::GetFileNameWithoutExtension($wn.Trim())
@@ -1573,7 +1575,11 @@ function Get-AccelState {
         # 适配器认出了厂商、客户端也在跑，但日志说已停止 → 没加速。
         # 放在 WFP 之前：真看到隧道/反代证据时以证据为准，看不到才用这条。
         $label = ('未加速·{0}在跑' -f $adapterQuiet)
-        $notes += ('{0} 的客户端在跑，但日志里最后一条状态不是「加速中」，所以此刻没在加速' -f $adapterQuiet)
+        if ($whenProcCfg) {
+            $notes += ('{0} 的客户端在跑，但它的辅助进程 {1} 没在跑 —— 所以此刻没在加速' -f $adapterQuiet, $whenProcCfg)
+        } else {
+            $notes += ('{0} 的客户端在跑，但日志里最后一条状态不是「加速中」，所以此刻没在加速' -f $adapterQuiet)
+        }
     } elseif ($wfp.Running) {
         # WFP 型：客户端活着、驱动在跑，但不建网卡也不改路由 —— 脚本看不出此刻是否真在加速
           # 连接型判据（额外层，以日志层为主）：日志读不出来时，看它有没有连境外地址
