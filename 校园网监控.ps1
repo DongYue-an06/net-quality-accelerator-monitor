@@ -1198,7 +1198,14 @@ function Get-AccelLogCandidate {
     $pack = New-Object System.Collections.ArrayList
     foreach ($r in @($Roots)) {
         if ([string]::IsNullOrWhiteSpace($r) -or -not (Test-Path -LiteralPath $r)) { continue }
-        foreach ($f in @(Get-ChildItem -LiteralPath $r -Recurse -Depth $Depth -File -Filter '*.log' -ErrorAction SilentlyContinue)) {
+        # 以前只扫 *.log —— 古怪的日志叫 jsqlog.txt，于是它永远搜不到（2026-11-29 发现）。
+        # 加 *.txt，但要求文件名本身像日志（log / accel / jsq / main / client / engine），
+        # 否则会把 settings.txt / readme.txt 这种也收进来。
+        $candFiles = @()
+        $candFiles += @(Get-ChildItem -LiteralPath $r -Recurse -Depth $Depth -File -Filter '*.log' -ErrorAction SilentlyContinue)
+        $candFiles += @(Get-ChildItem -LiteralPath $r -Recurse -Depth $Depth -File -Filter '*.txt' -ErrorAction SilentlyContinue |
+                        Where-Object { $_.Name -match '(?i)(log|accel|jsq|main|client|engine)' })
+        foreach ($f in $candFiles) {
             if ($f.Length -lt 64 -or $f.Length -gt 20MB) { continue }
             if ($f.LastWriteTime -lt $cut) { continue }
             if ($f.FullName -match $badDir) { continue }
@@ -1243,10 +1250,21 @@ function Get-AccelDiscoveredLog {
         }
     }
 
+    # 已经有适配器的进程不进这张表 —— 这一节的标题就是「还缺适配器」，
+    # 把已经能被正常读日志的家列在这里只会让人以为适配坏了（2026-11-29 老板问「为什么只有 CC 和 TM」）。
+    $adapted = @{}
+    foreach ($ad0 in @(Get-AccelAdapterList)) {
+        foreach ($q0 in @(([string]$ad0.process) -split '\|')) {
+            $nm0b = [System.IO.Path]::GetFileNameWithoutExtension($q0.Trim()).ToLower()
+            if ($nm0b) { $adapted[$nm0b] = [string]$ad0.name }
+        }
+    }
+
     $procs = @(Get-AccelProcess)
     $dirty = $false
     foreach ($pr in $procs) {
         if ([string]$pr.Name -match '(?i)crashpad') { continue }
+        if ($adapted.ContainsKey(([string]$pr.Name).ToLower())) { continue }
         # 再跳过「后台服务（软件没打开）」这类进程：
         # 迅游的 XYProtectService 是随系统启动的服务，加速器关了它也不退，
         # 不跳过的话「自动找到的日志」这一节会永远被它的 xunyou_acc.log 刷屏，
