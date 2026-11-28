@@ -570,7 +570,14 @@ $VpnNameHints = 'vpn|tunnel|\btun\b|\btap\b|wireguard|openvpn|pptp|l2tp|sstp|sof
 $VirtExcludeHints = 'hyper-v|vethernet|virtualbox|vmware|docker|wsl|loopback|npcap|teredo|isatap|bluetooth|蓝牙|mihomo'
 
 # 「疑似加速器进程」的路径关键词。只用于提示，不参与判定。
-$AccelProcHints = '加速|网游|accelerator|gameboost|game booster|vpn|tunnel|proxy|clash|v2ray|wireguard|openvpn|leigod|雷神|奇游|qiyou|biubiu|etalien|alien|bmoptimizer|networkdaemon|guguai|古怪|xunyou|迅游|uu_|uu\.exe|netease|网易|heybox|小黑盒|xlacc|迅雷|glacc|给梨|ybb|游帮帮|xianniu|鲜牛|akplatform|ttvoice|ccspeed|ccjs|tmplatform'
+# 弱证据：单独一条不足以认定，凑够两条才认定。
+# 之所以要「两条」而不是一条：窗口标题太好仿造 —— 浏览器开一个叫「XX加速器」的网页，
+# 标题就命中了；DSH 自己的会话标题也含「加速」二字，v10.9 误报过一次。
+# 但「标题写着加速器」+「安装目录里躺着 xxx_booster.exe」两条同时成立，就基本没得跑。
+$AccelPathTokens  = '(?i)(jsq|jiasu|jiasuqi|accel|accelerat|booster|speedup|speed ?up|vpn|qihang)'
+$AccelSiblingExes = '(?i)(booster|accel|jiasu|speedup|vpn)'
+$AccelTitleDeny   = '(?i)^(msedge|chrome|firefox|iexplore|opera|brave|vivaldi|360se|360chrome|qqbrowser|sogouexplorer|thunderbird|devenv|code|notepad|explorer|wechat|qq|cloudmusic|steamwebhelper)$'
+$AccelProcHints = '加速|网游|accelerator|gameboost|game booster|vpn|tunnel|proxy|clash|v2ray|wireguard|openvpn|leigod|雷神|奇游|qiyou|biubiu|etalien|alien|bmoptimizer|networkdaemon|guguai|古怪|xunyou|迅游|uu_|uu\.exe|netease|网易|heybox|小黑盒|xlacc|迅雷|glacc|给梨|ybb|游帮帮|xianniu|鲜牛|akplatform|ttvoice|ccspeed|ccjs|tmplatform|xaoyao'
 
 # ── 「疑似加速器进程」的多信号取证（v10.9）──
 # 光靠名字认不出没登记过的厂商（老板 2026-11-29 问的就是这个），所以再加几组
@@ -806,10 +813,13 @@ function Get-AccelProcess {
         try { $dir = [System.IO.Path]::GetDirectoryName($path) } catch { $dir = '' }
 
         $hits = New-Object System.Collections.ArrayList
-        # 认定条件 = 名称 / 引擎 / 本地代理中转 任一成立。
-        # 窗口标题不算 —— 任何软件都可能把自己标题写成含「加速」的字，
-        # DSH 的会话标题「Apex加速与…」就把 DSH 自己误报过一次。
+        # 认定条件（v11.0 起）：强证据任一成立，或者弱证据凑够 2 条。
+        #   强证据 = 白名单名称 / 引擎模块 / 本地代理中转 —— 这三样都很难碰巧成立。
+        #   弱证据 = 窗口标题像加速器 / exe 路径含加速器字样 / 同目录躺着 xxx_booster.exe。
+        # 弱证据必须两条：标题能仿（浏览器打开一个「XX加速器」的网页标题就中），
+        # 路径能凑巧，单看一条都容易误报 —— DSH 自己的会话标题就误报过一次。
         $strong = $false
+        $weakCnt = 0
 
         # ① 名称
         if (($path -match $AccelProcHints) -or ($dir -match $AccelProcHints)) { [void]$hits.Add('名称'); $strong = $true }
@@ -820,7 +830,33 @@ function Get-AccelProcess {
         if ($win -ne 0) {
             $ti = ''
             try { $ti = [string]$p.MainWindowTitle } catch { $ti = '' }
-            if ($ti -and ($ti -match $AccelTitleHints)) { [void]$hits.Add(('标题「{0}」' -f $ti)) }
+            $pname = ''
+            try { $pname = [string]$p.ProcessName } catch { $pname = '' }
+            # 浏览器 / 编辑器 / 自己人一律不看标题：它们的标题是网页或文档标题，仿得出来。
+            if ($ti -and ($ti -match $AccelTitleHints) -and ($pname -notmatch $AccelTitleDeny)) {
+                [void]$hits.Add(('标题「{0}」' -f $ti)); $weakCnt++
+            }
+        }
+
+        # ②b exe 路径里带加速器字样（jsq / jiasu / booster / vpn …）。弱证据。
+        if ($path -match $AccelPathTokens) { [void]$hits.Add('路径含加速器字样'); $weakCnt++ }
+
+        # ②c 同目录里躺着加速引擎的 exe（xiaoyao_booster.exe、*accel*.exe 这类）。弱证据。
+        #     只对「有窗口」的进程查：无窗口的 helper 一大把，逐个列目录没必要；
+        #     而每个加速器的主客户端一定有窗口，查它一个就够。结果按目录缓存。
+        if ($win -ne 0 -and $dir) {
+            if ($null -eq $myDirCache) { $myDirCache = @{} }
+            if (-not $myDirCache.ContainsKey($dir)) {
+                $sib = @()
+                try {
+                    $sib = @(Get-ChildItem -LiteralPath $dir -Filter '*.exe' -File -ErrorAction SilentlyContinue |
+                             Where-Object { $_.Name -match $AccelSiblingExes } | ForEach-Object { $_.Name })
+                } catch { $sib = @() }
+                $myDirCache[$dir] = $sib
+            }
+            if (@($myDirCache[$dir]).Count -gt 0) {
+                [void]$hits.Add(('同目录有 {0}' -f (@($myDirCache[$dir]) -join '、'))); $weakCnt++
+            }
         }
 
         # ③ 引擎模块：这个进程自己加载了哪家 SDK 的公共组件。
@@ -863,7 +899,7 @@ function Get-AccelProcess {
             }
         }
 
-        if (-not $strong) { continue }
+        if (-not $strong -and $weakCnt -lt 2) { continue }
 
         # 状态：这进程到底是「软件开着」还是「只是后台服务在跑」。
         # 判据只有两条，都骗不了人：
@@ -1000,9 +1036,24 @@ function Get-AccelDiscoverRoot {
         $dir = ''
         try { $dir = [System.IO.Path]::GetDirectoryName($exe) } catch { $dir = '' }
         if ([string]::IsNullOrWhiteSpace($dir)) { continue }
+        $nm0 = [System.IO.Path]::GetFileNameWithoutExtension($exe)
         $up = ''
         try { $up = [System.IO.Path]::GetDirectoryName($dir) } catch { $up = '' }
-        foreach ($r in @($dir, $up)) {
+        # 什么时候才把「上一层」也当根：
+        #   exe 直接躺在厂商根目录下（上一层就是 jsqcs 这种装了十几家的公共目录），
+        #   一旦把 jsqcs 当根递归搜，会搜到**别人家**的新日志，张冠李戴。
+        #   2026-11-29 实测：逍遥加速器被配上 CC 的 NetworkMode.log，就是这条引起的。
+        # 所以只有这两种情况才带上层：
+        #   ① 上层目录名跟 exe 同名（leigod\leigod.exe 那种）
+        #   ② 当前目录是 bin / program / x64 这类子目录（说明上层才是产品根）
+        $keepUp = $false
+        $leaf = ''
+        try { $leaf = [System.IO.Path]::GetFileName($dir) } catch { $leaf = '' }
+        $upLeaf = ''
+        try { $upLeaf = [System.IO.Path]::GetFileName($up) } catch { $upLeaf = '' }
+        if ($leaf -match '(?i)^(bin|program|programs|x64|x86|app|apps|application|dist|client|core|exe)$') { $keepUp = $true }
+        if ($upLeaf -and $nm0 -and ($upLeaf -eq $nm0)) { $keepUp = $true }
+        foreach ($r in @($dir, $(if ($keepUp) { $up } else { '' }))) {
             if (-not [string]::IsNullOrWhiteSpace($r) -and -not $roots.Contains($r)) { [void]$roots.Add($r) }
         }
         $nm = [System.IO.Path]::GetFileNameWithoutExtension($exe)
@@ -1799,13 +1850,21 @@ function Get-AccelState {
         # WFP 型：客户端活着、驱动在跑，但不建网卡也不改路由 —— 脚本看不出此刻是否真在加速
           # 连接型判据（额外层，以日志层为主）：日志读不出来时，看它有没有连境外地址
           $abroad = Get-AccelAbroadPeer -Procs $wfp.Procs
-          if ($abroad.Hit) {
+          # 在跑的 WFP 驱动必须属于「同一个厂商」，才能拿它当证据。
+          # 这台机器上常年挂着 6 个加速器的驱动（net_filter / glaccwfp / nfwfp / xlaccwfp …），
+          # 随便哪家开着都能凑成「驱动在跑 + 有个客户端在跑」，把它当成「这个客户端在加速」就是张冠李戴。
+          # 2026-11-29 实测：逍遥加速器只是打开、没点加速，脚本却报「加速中·进程模式」。
+          $sameVendor = ($wfp.Vendor -and $wfp.Vendor -ne '某个加速器')
+          if ($sameVendor -and $abroad.Hit) {
               $connected = $true
               $label = '加速中·WFP型（按连接判断）'
-              $notes += ('{0} 的 WFP 驱动在跑（{1}）；日志读不出，但它此刻连着境外地址 {2}（{3}）—— 这条结论是按连接推断的，不是日志里写的' -f $wfp.Vendor, ($wfp.Drivers -join '、'), $abroad.Ip, $abroad.Place)
-          } else {
+              $notes += ('{0} 的 WFP 驱动在跑（{1}）；日志读不出，但它此刻连着外网地址 {2}（{3}）—— 这条结论是按连接推断的，不是日志里写的' -f $wfp.Vendor, ($wfp.Drivers -join '、'), $abroad.Ip, $abroad.Place)
+          } elseif ($sameVendor) {
               $label = '已运行·WFP型'
               $notes += ('检测到 {0} 的 WFP 驱动在跑（{1}）—— 这类加速器按进程过滤流量，不建网卡也不改路由，日志也读不出；它当前的对外连接都是国内的，看不出此刻是否在加速' -f $wfp.Vendor, ($wfp.Drivers -join '、'))
+          } else {
+              $label = '已运行·WFP型'
+              $notes += ('客户端在跑，但此刻看不出是否在加速：在跑的 WFP 驱动（{1}）属于**别家**，不能拿来当这一家的证据；而且它的日志还读不出来' -f $wfp.Vendor, ($wfp.Drivers -join '、'))
           }    } elseif ($sig.Level -eq 'weak') {
         $label = '不确定'
         $notes += '有疑似接管的迹象，但证据不足，不敢断定'
