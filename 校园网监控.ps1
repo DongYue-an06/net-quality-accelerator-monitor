@@ -571,6 +571,30 @@ $VirtExcludeHints = 'hyper-v|vethernet|virtualbox|vmware|docker|wsl|loopback|npc
 
 # 「疑似加速器进程」的路径关键词。只用于提示，不参与判定。
 $AccelProcHints = '加速|网游|accelerator|gameboost|game booster|vpn|tunnel|proxy|clash|v2ray|wireguard|openvpn|leigod|雷神|奇游|qiyou|biubiu|etalien|alien|bmoptimizer|networkdaemon|guguai|古怪|xunyou|迅游|uu_|uu\.exe|netease|网易|heybox|小黑盒|xlacc|迅雷|glacc|给梨|ybb|游帮帮|xianniu|鲜牛|akplatform|ttvoice|ccspeed|ccjs|tmplatform'
+
+# ── 「疑似加速器进程」的多信号取证（v10.9）──
+# 光靠名字认不出没登记过的厂商（老板 2026-11-29 问的就是这个），所以再加几组
+# 跟厂牌无关的证据。下面这份是「公共零件」的模块名（全小写），不是厂商名：
+# 跑加速要么改路由、要么挂 WFP 过滤、要么做本地 socks/LSP 重定向，
+# 每一路都要用某个通用 SDK，新厂商换壳多半还在用同一批零件。
+$AccelEngineFiles = @(
+    'nfapi.dll'                 # NetFilter SDK
+    'libsocks.dll'              # SocksSDK
+    'libsocksmode4.dll'
+    'socksengine.exe'
+    'redirector.dll'            # 进程流量重定向
+    'opennetfilter.dll'         # jsqsdk（AK / TT语音 / TM 共用）
+    'wintunsocksdll.dll'
+    'wintun.dll'                # Wintun 隧道
+    'mode4.dll'
+    'lspmode.dll'
+    'lspmode64.dll'
+    'networkdlllsp64.dll'       # LSP 注入
+    'sdknetfilter.dll'
+)
+
+# 主窗口标题里出现这些词也算一条证据（「网易UU加速器」「外星仔加速器」这类）。
+$AccelTitleHints = '加速器|网游加速|游戏加速|VPN|Game ?Booster'
 # 明确「不做日志适配器」的加速器：本机没有任何能读的状态源，把原因写在这里，
 # 免得以后每隔一阵又去翻一遍日志。这里只登记事实，不参与任何判定。
 $AccelNoAdapter = @(
@@ -709,41 +733,164 @@ function Get-VpnSignal {
 }
 
 function Get-AccelProcess {
-    <#  找「看起来像加速器 / VPN」的进程。只用于给提示，不参与判定。 #>
+    <#  找「看起来像加速器 / VPN」的进程。只用于给提示，不参与判定。
+
+        以前只认 $AccelProcHints 里的名字：名单里没登记的厂商，本机完全看不见。
+        现在按四条互相独立的证据判断；认定条件＝名称 / 引擎 / 本地代理中转 任一成立（标题只算旁证），依据全部打在输出里：
+
+          ① 名称：路径或目录命中 $AccelProcHints（原来的做法，现在只算一条证据）。
+          ② 标题：主窗口标题里有「加速器 / VPN」这类词。**只看不算数**：任何软件都可能在标题里写「加速」，它只给别的证据加一条旁证。
+          ③ 引擎：这个进程自己加载了 NetFilter / SocksSDK / jsqsdk / Wintun / LSP / 重定向 这些公共组件（看模块表，不看目录）。
+          ④ 代理：自己在回环上监听，且有别的进程真连进来（本地代理中转的行为特征）。
+             这一条不能单独当结论 —— 迅雷、Steam 也这么干，所以还要求同时有
+             ≥3 条境外已建立连接。
+
+        仍然有看不见的情况：既不写日志、不建网卡、不改路由、不加临时进程、
+        又不用任何公共 SDK 的（外星仔那种），本机层面就是无痕，只能判「客户端在跑」。
+    #>
     $res = New-Object System.Collections.ArrayList
+
+    # ── 网络一次性取全，按 pid 复用，避免每个进程各查一遍 ──
+    $conns = @()
+    try { $conns = @(Get-NetTCPConnection -ErrorAction SilentlyContinue) } catch { $conns = @() }
+    $loop4 = '127.0.0.1'
+    $loop6 = '::1'
+    $privPtn = '^(10\.|127\.|169\.254\.|192\.168\.|172\.(1[6-9]|2[0-9]|3[01])\.|100\.(6[4-9]|[7-9][0-9]|1[01][0-9]|12[0-7])\.|0\.0\.0\.0$|::|fe80|fc|fd)'
+    $listenPort = @{}
+    $listenPids = @{}
+    $foreignCnt = @{}
+    $intoCnt    = @{}
+    # 第一趟：谁在回环上监听
+    foreach ($c in $conns) {
+        if ([string]$c.State -ne 'Listen') { continue }
+        $pid0 = 0
+        try { $pid0 = [int]$c.OwningProcess } catch { $pid0 = 0 }
+        $lp = 0
+        try { $lp = [int]$c.LocalPort } catch { $lp = 0 }
+        if ($pid0 -le 0 -or $lp -le 0) { continue }
+        $la = [string]$c.LocalAddress
+        if ($la -eq $loop4 -or $la -eq '0.0.0.0' -or $la -eq '::' -or $la -eq $loop6) {
+            $listenPort[[string]$lp] = $pid0
+            $listenPids[$pid0] = $true
+        }
+    }
+    # 第二趟：连进来的 / 连出去的
+    foreach ($c in $conns) {
+        if ([string]$c.State -ne 'Established') { continue }
+        $pid0 = 0
+        try { $pid0 = [int]$c.OwningProcess } catch { $pid0 = 0 }
+        if ($pid0 -le 0) { continue }
+        $ra = [string]$c.RemoteAddress
+        if ($ra -eq $loop4 -or $ra -eq $loop6) {
+            $rp = 0
+            try { $rp = [int]$c.RemotePort } catch { $rp = 0 }
+            if ($rp -le 0) { continue }
+            $key = [string]$rp
+            if (-not $listenPort.ContainsKey($key)) { continue }
+            $owner = [int]$listenPort[$key]
+            if ($owner -ne $pid0) {
+                if (-not $intoCnt.ContainsKey($owner)) { $intoCnt[$owner] = 0 }
+                $intoCnt[$owner] = [int]$intoCnt[$owner] + 1
+            }
+        } elseif ($ra -and ($ra -notmatch $privPtn)) {
+            if (-not $foreignCnt.ContainsKey($pid0)) { $foreignCnt[$pid0] = 0 }
+            $foreignCnt[$pid0] = [int]$foreignCnt[$pid0] + 1
+        }
+    }
+
     foreach ($p in @(Get-Process -ErrorAction SilentlyContinue)) {
         $path = ''
         try { $path = [string]$p.Path } catch { $path = '' }
         if ([string]::IsNullOrWhiteSpace($path)) { continue }
         $dir = ''
         try { $dir = [System.IO.Path]::GetDirectoryName($path) } catch { $dir = '' }
-        if (($path -match $AccelProcHints) -or ($dir -match $AccelProcHints)) {
-            # 状态：这进程到底是「软件开着」还是「只是后台服务在跑」。
-            # 判据只有两条，都骗不了人：
-            #   会话 0 = Windows 服务会话，跑在这儿的不可能是一个有人打开了的界面；
-            #   主窗口句柄非 0 = 真有窗口，那就是软件开着。
-            # 迅游的 XYProtectService 就是典型：会话 0、没窗口 —— 软件没打开，服务在后台挂着。
-            $sid = 1
-            try { $sid = [int]$p.SessionId } catch { $sid = 1 }
-            $win = 0
-            try { $win = [int]$p.MainWindowHandle } catch { $win = 0 }
-            $kind = '无界面'
-            if ($win -ne 0) { $kind = '已打开（有窗口）' }
-            elseif ($sid -eq 0) { $kind = '后台服务（软件没打开）' }
-            [void]$res.Add([pscustomobject]@{
-                Name      = $p.ProcessName
-                Path      = $path
-                SessionId = $sid
-                HasWindow = $win
-                Kind      = $kind
-            })
+
+        $hits = New-Object System.Collections.ArrayList
+        # 认定条件 = 名称 / 引擎 / 本地代理中转 任一成立。
+        # 窗口标题不算 —— 任何软件都可能把自己标题写成含「加速」的字，
+        # DSH 的会话标题「Apex加速与…」就把 DSH 自己误报过一次。
+        $strong = $false
+
+        # ① 名称
+        if (($path -match $AccelProcHints) -or ($dir -match $AccelProcHints)) { [void]$hits.Add('名称'); $strong = $true }
+
+        # ② 窗口标题
+        $win = 0
+        try { $win = [int]$p.MainWindowHandle } catch { $win = 0 }
+        if ($win -ne 0) {
+            $ti = ''
+            try { $ti = [string]$p.MainWindowTitle } catch { $ti = '' }
+            if ($ti -and ($ti -match $AccelTitleHints)) { [void]$hits.Add(('标题「{0}」' -f $ti)) }
         }
+
+        # ③ 引擎模块：这个进程自己加载了哪家 SDK 的公共组件。
+        #    直接看已加载的模块，比翻目录靠谱 —— 各家 SDK 的目录深浅不一
+        #    （TT语音在 accel_sdk\sdk_x64\、鲜牛在 mode_ss\），翻目录会漏；
+        #    而只要它在跑，这些 DLL 一定挂在它自己的模块表里。
+        #    只对「有窗口 / 名字已命中 / 有网络活动」的进程查：全查一遍实测 3.0 秒，
+        #    圈定范围后实测约 0.4 秒。
+        $myId = 0
+        try { $myId = [int]$p.Id } catch { $myId = 0 }
+        $scanMods = $false
+        if ($win -ne 0) { $scanMods = $true }
+        if ($hits.Count -gt 0) { $scanMods = $true }
+        if ($myId -gt 0 -and $foreignCnt.ContainsKey($myId)) { $scanMods = $true }
+        if ($myId -gt 0 -and $listenPids.ContainsKey($myId)) { $scanMods = $true }
+        if ($scanMods) {
+            $modHits = @()
+            try {
+                foreach ($m in $p.Modules) {
+                    $mn = ''
+                    try { $mn = [System.IO.Path]::GetFileName([string]$m.FileName) } catch { $mn = '' }
+                    if (-not $mn) { continue }
+                    if ($AccelEngineFiles -contains $mn.ToLower()) {
+                        if ($modHits -notcontains $mn) { $modHits += $mn }
+                    }
+                }
+            } catch { $modHits = @() }   # 有的进程（受保护 / 别的会话）读不到模块表，跳过就是
+            if ($modHits.Count -gt 0) {
+                [void]$hits.Add(('引擎 {0}' -f ($modHits -join ' + ')))
+                $strong = $true
+            }
+        }
+        # ④ 本地代理中转（必须同时在境外有 ≥3 条连接，否则迅雷、Steam 全中）
+        if ($myId -gt 0 -and $intoCnt.ContainsKey($myId) -and [int]$intoCnt[$myId] -ge 1) {
+            $fc = 0
+            if ($foreignCnt.ContainsKey($myId)) { $fc = [int]$foreignCnt[$myId] }
+            if ($fc -ge 3) {
+                [void]$hits.Add(('本地代理中转（{0} 个进程连入、{1} 条境外连接）' -f $intoCnt[$myId], $fc))
+                $strong = $true
+            }
+        }
+
+        if (-not $strong) { continue }
+
+        # 状态：这进程到底是「软件开着」还是「只是后台服务在跑」。
+        # 判据只有两条，都骗不了人：
+        #   会话 0 = Windows 服务会话，跑在这儿的不可能是一个有人打开了的界面；
+        #   主窗口句柄非 0 = 真有窗口，那就是软件开着。
+        $sid = 1
+        try { $sid = [int]$p.SessionId } catch { $sid = 1 }
+        $kind = '无界面'
+        if ($win -ne 0) { $kind = '已打开（有窗口）' }
+        elseif ($sid -eq 0) { $kind = '后台服务（软件没打开）' }
+        [void]$res.Add([pscustomobject]@{
+            Id        = $myId
+            Name      = $p.ProcessName
+            Path      = $path
+            SessionId = $sid
+            HasWindow = $win
+            Kind      = $kind
+            Why       = ($hits -join '；')
+        })
     }
+
     # 按 exe 路径归并：Electron / Chromium 一家会起 5-8 个同名进程，它们的 exe 路径完全一样。
     # 这里以前写的是 `Sort-Object -Property Path -Unique`，会把同路径的其它实例全丢掉，
     # 而丢掉哪一个是不确定的 —— 迅雷 6 个 xlacc.exe 里只有 1 个有窗口，结果经常留下一个
     # 没窗口的 helper，界面上明明开着却显示「无界面」。老板 2026-11-27 报的就是这个。
     # 现在的规则：同一路径的所有实例里，只要有一个带窗口就算「已打开（有窗口）」，并记下实例数。
+    # 依据取并集，别让没窗口的实例把证据丢了。
     $merged = New-Object System.Collections.ArrayList
     foreach ($g in @($res | Group-Object -Property Path)) {
         $items = @($g.Group)
@@ -752,13 +899,21 @@ function Get-AccelProcess {
         elseif (@($items | Where-Object { [int]$_.SessionId -eq 0 }).Count -gt 0) { $kind = '后台服务（软件没打开）' }
         $hero = @($items | Where-Object { [int]$_.HasWindow -ne 0 })[0]
         if (-not $hero) { $hero = $items[0] }
+        $whyList = @()
+        foreach ($it in $items) {
+            foreach ($one in ([string]$it.Why -split '；')) {
+                if ($one -and ($whyList -notcontains $one)) { $whyList += $one }
+            }
+        }
         [void]$merged.Add([pscustomobject]@{
+            Id        = [int]$hero.Id
             Name      = [string]$hero.Name
             Path      = [string]$hero.Path
             SessionId = [int]$hero.SessionId
             HasWindow = [int]$hero.HasWindow
             Kind      = $kind
             Count     = $items.Count
+            Why       = ($whyList -join '；')
         })
     }
     return @($merged | Sort-Object -Property Path)
@@ -1995,9 +2150,12 @@ function Show-AccelProbe {
         foreach ($p in $procs) {
             $nm = [string]$p.Name
             if ([int]$p.Count -gt 1) { $nm = ('{0} ×{1}' -f $nm, [int]$p.Count) }
-            $prRows += ,@($nm, [string]$p.Kind, [string]$p.Path)
+            $why = [string]$p.Why
+            if (-not $why) { $why = '—' }
+            $prRows += ,@($nm, [string]$p.Kind, $why, [string]$p.Path)
         }
-        Write-Table -Header @('进程', '状态', '路径') -Align @('Left', 'Left', 'Left') -Rows $prRows
+        Write-Table -Header @('进程', '状态', '依据', '路径') -Align @('Left', 'Left', 'Left', 'Left') -Rows $prRows
+        Write-C '      依据＝凭什么认定它是加速器：名称＝路径或进程名命中名单；引擎＝它自己加载了某家 SDK 的公共组件（零件名，不是厂商名）；标题＝窗口标题含「加速器 / VPN」（仅旁证，不单独认定）；本地代理中转＝有别的进程连它的回环端口、且它在境外有 ≥3 条连接。' 'DarkGray'
         Write-C '      已打开＝有窗口，软件正开着；后台服务＝随系统启动的服务，软件本身没打开；无界面＝开着但没有主窗口。' 'DarkGray'
         Write-C '      ×N＝同一个 exe 起了 N 个进程（Electron 类界面常见），按路径合并成一行；只要有任意一个带窗口就算「已打开」。' 'DarkGray'
     } else {
