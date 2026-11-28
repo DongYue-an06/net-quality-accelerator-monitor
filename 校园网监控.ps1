@@ -1974,12 +1974,21 @@ function Show-AccelProbe {
         Write-C ('      一个都没有。目录：{0}' -f $AccelAdapterDir) 'Gray'
         Write-C '      这不影响监测和报告 —— 适配器只是让报告能多出「游戏名 / 节点 / 出口 IP」' 'DarkGray'
     } else {
+        # 厂商名先按显示宽度补齐，保证「日志：」落在同一列（中文 2 格、英文 1 格）
+        $adNameW = 6
+        foreach ($ad0 in $adapters) {
+            $w0 = Get-DisplayWidth ([string]$ad0.name)
+            if ($w0 -gt $adNameW) { $adNameW = $w0 }
+        }
         foreach ($ad in $adapters) {
+            $nm = Format-Cell -Text ([string]$ad.name) -Width $adNameW
             $lp = Resolve-AccelLogPath -Adapter $ad
             if ($lp) {
-                Write-C ('      {0}   日志：{1}' -f $ad.name, $lp) 'Green'
+                Write-C ('      {0}   日志：{1}' -f $nm, $lp) 'Green'
+            } elseif ($ad.whenproc) {
+                Write-C ('      {0}   日志：无 —— 日志是加密的，靠辅助进程判据（{1}）' -f $nm, $ad.whenproc) 'Gray'
             } else {
-                Write-C ('      {0}   日志：没找到（试试换成手动指定路径）' -f $ad.name) 'Yellow'
+                Write-C ('      {0}   日志：没找到（试试手动指定路径）' -f $nm) 'Yellow'
             }
         }
     }
