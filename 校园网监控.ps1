@@ -2371,9 +2371,12 @@ function Show-Status {
     Write-C ("  加速器   : {0}" -f $acc.Label) $accColor
 
     if ($acc.Connected) {
+        # 有的加速器只记 gameid、记不到游戏名（CC 就是这样），但区服是有的 ——
+        # 这种情况下把 <区服> 单独显示出来，别让一个有用的字段被「日志里没写」一起吞掉。
         $gameShow = if ($acc.Game) {
             if ($acc.Region) { "$($acc.Game) <$($acc.Region)>" } else { $acc.Game }
-        } else { '（日志里没写）' }
+        } elseif ($acc.Region) { "<$($acc.Region)>（日志里没写游戏名）" }
+        else { '（日志里没写）' }
         $dash = { param($v) if ([string]::IsNullOrWhiteSpace($v)) { '—' } else { $v } }
         Write-C ("  加速游戏 : {0}" -f $gameShow)
         Write-C ("  当前节点 : {0}" -f (& $dash $acc.Node))
