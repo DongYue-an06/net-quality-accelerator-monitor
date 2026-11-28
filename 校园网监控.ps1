@@ -152,7 +152,9 @@ $Utf8NoBom = New-Object System.Text.UTF8Encoding($false)
 $Utf8Bom   = New-Object System.Text.UTF8Encoding($true)
 
 # CSV 表头。顺序固定，迁移旧文件时按「列名」对应，不按位置。
-$CsvHeader = '时间,网关_平均ms,网关_抖动ms,网关_丢包,网关峰值ms,公网_平均ms,公网_抖动ms,公网_丢包,公网峰值ms,同步尖峰,判定,加速状态,加速游戏,加速节点,出口IP,节点推断,节点IP,节点归属,区服,节点进程'
+# 第 21 列「探测路径」是每轮 Find-NetRoute 实测出来的（隧道 / 直连），
+# 不是按「加速器是哪种模式」倒推 —— 路由模式常常只接管部分目的地，猜会写出假数据。
+$CsvHeader = '时间,网关_平均ms,网关_抖动ms,网关_丢包,网关峰值ms,公网_平均ms,公网_抖动ms,公网_丢包,公网峰值ms,同步尖峰,判定,加速状态,加速游戏,加速节点,出口IP,节点推断,节点IP,节点归属,区服,节点进程,探测路径'
 
 # 探测目标解析顺序：
 #   1) 命令行 -WanIp
@@ -379,14 +381,29 @@ function Measure-Pair {
 
     try {
         for ($i = 0; $i -lt $Count; $i++) {
-            $tWan = $pWan.SendPingAsync($WanIp, $TimeoutMs)
-            $tGw  = $null
-            if ($pGw) { $tGw = $pGw.SendPingAsync($Gateway, $TimeoutMs) }
+            # 网络刚起来 / 刚断开时，.NET 的 Ping 会抛「Ping 请求期间发生异常」，
+            # 而且这个 Ping 对象之后可能一直坏着（实测 2026-11-28 23:19 重启后自启就是这么死的）。
+            # 抛了就换一个新的再继续，这一包按丢失算，绝不让它把整个后台进程带走。
+            try {
+                $tWan = $pWan.SendPingAsync($WanIp, $TimeoutMs)
+                $tGw  = $null
+                if ($pGw) { $tGw = $pGw.SendPingAsync($Gateway, $TimeoutMs) }
 
-            if ($tGw) {
-                [void][System.Threading.Tasks.Task]::WaitAll(@($tWan, $tGw))
-            } else {
-                [void]$tWan.Wait()
+                if ($tGw) {
+                    [void][System.Threading.Tasks.Task]::WaitAll(@($tWan, $tGw))
+                } else {
+                    [void]$tWan.Wait()
+                }
+            }
+            catch {
+                try { $pWan.Dispose() } catch { $null = $_ }
+                $pWan = New-Object System.Net.NetworkInformation.Ping
+                if ($pGw) {
+                    try { $pGw.Dispose() } catch { $null = $_ }
+                    $pGw = New-Object System.Net.NetworkInformation.Ping
+                }
+                if ($i -lt ($Count - 1) -and $GapMs -gt 0) { Start-Sleep -Milliseconds $GapMs }
+                continue
             }
 
             if ($tWan.Status -eq 'RanToCompletion' -and $tWan.Result -and
@@ -544,7 +561,7 @@ $VpnNameHints = 'vpn|tunnel|\btun\b|\btap\b|wireguard|openvpn|pptp|l2tp|sstp|sof
 $VirtExcludeHints = 'hyper-v|vethernet|virtualbox|vmware|docker|wsl|loopback|npcap|teredo|isatap|bluetooth|蓝牙|mihomo'
 
 # 「疑似加速器进程」的路径关键词。只用于提示，不参与判定。
-$AccelProcHints = '加速|网游|accelerator|gameboost|game booster|vpn|tunnel|proxy|clash|v2ray|wireguard|openvpn|leigod|雷神|奇游|qiyou|biubiu|etalien|alien|bmoptimizer|networkdaemon|guguai|古怪|xunyou|迅游|uu_|uu\.exe|netease|网易|heybox|小黑盒|xlacc|迅雷|glacc|给梨|ybb|游帮帮|xianniu|鲜牛|akplatform|ttvoice'
+$AccelProcHints = '加速|网游|accelerator|gameboost|game booster|vpn|tunnel|proxy|clash|v2ray|wireguard|openvpn|leigod|雷神|奇游|qiyou|biubiu|etalien|alien|bmoptimizer|networkdaemon|guguai|古怪|xunyou|迅游|uu_|uu\.exe|netease|网易|heybox|小黑盒|xlacc|迅雷|glacc|给梨|ybb|游帮帮|xianniu|鲜牛|akplatform|ttvoice|ccspeed|ccjs'
 # 明确「不做日志适配器」的加速器：本机没有任何能读的状态源，把原因写在这里，
 # 免得以后每隔一阵又去翻一遍日志。这里只登记事实，不参与任何判定。
 $AccelNoAdapter = @(
@@ -2260,6 +2277,11 @@ function Start-Monitor {
     Start-Sleep -Seconds 3
 
     if (-not $proc -or $proc.HasExited) {
+        # 开机自启时控制台是隐藏的，这条错误以前只打屏幕 = 等于没记。
+        # 现在同时写进运行日志，事后才有据可查。
+        $code = ''
+        if ($proc) { try { $code = "（退出码 $($proc.ExitCode)）" } catch { $code = '' } }
+        Write-RunLog ('启动失败：后台进程刚开始就退出了{0}' -f $code)
         Write-C "启动失败：后台进程刚开始就退出了。" 'Red'
         Write-C "可以手动运行下面这条看报错：" 'Gray'
         Write-C "  powershell -NoProfile -ExecutionPolicy Bypass -File `"$MyPath`" -Action Run" 'Gray'
@@ -2587,6 +2609,37 @@ function Show-Report {
         }
         Write-Table -Header @('加速状态', '轮数', '公网平均', '公网抖动', '异常率') `
                     -Align  @('Left', 'Right', 'Right', 'Right', 'Right') -Rows $dist
+        if (@($accRows | Where-Object { ([string]$_."加速状态") -like '*路由模式*' }).Count -gt 0) {
+            Write-C '      注意：上面「路由模式」那几行，公网延迟测的是「经隧道绕一圈再出去」，不是校园网出口；' 'Yellow'
+            Write-C '            只有网关那一路还是真的（同网段直连，隧道管不着）。想要干净的校园网数据，先切回进程模式再采一轮做对照。' 'Yellow'
+        }
+        # 按「探测包实际走向」分组 —— 这一列是每轮实测的，不是靠加速模式猜的。
+        # 它回答的是「这批数字到底测的是哪条链路」，也就是数据能不能用的问题。
+        $pathRows = @($rows | Where-Object { -not [string]::IsNullOrWhiteSpace([string]$_."探测路径") })
+        if ($pathRows.Count -gt 0) {
+            $pd = @()
+            foreach ($g in ($pathRows | Group-Object { [string]$_."探测路径" } | Sort-Object Name)) {
+                $lat = @($g.Group | ForEach-Object { ToInt $_."公网_平均ms" })
+                $jit = @($g.Group | ForEach-Object { ToInt $_."公网_抖动ms" })
+                $bn  = @($g.Group | Where-Object { $_.'判定' -ne '正常' }).Count
+                $pd += ,@(
+                    [string]$g.Name,
+                    [string]$g.Count,
+                    ("{0}ms" -f [int](($lat | Measure-Object -Average).Average)),
+                    ("{0}ms" -f [int](($jit | Measure-Object -Average).Average)),
+                    ("{0}%"  -f [int](100 * $bn / $g.Count))
+                )
+            }
+            Write-C "---------- 探测包实际走向 ----------" 'Cyan'
+            Write-Table -Header @('探测路径', '轮数', '公网平均', '公网抖动', '异常率') `
+                        -Align  @('Left', 'Right', 'Right', 'Right', 'Right') -Rows $pd
+            Write-C '      「隧道」＝这一轮 ping 的包进了加速隧道，测的是加速后的链路；「直连」＝走原链路。' 'DarkGray'
+            Write-C '      分辨方法是每轮用 Find-NetRoute 实测出网接口，不是按「加速器是哪种模式」倒推。' 'DarkGray'
+            $fake = @($pathRows | Where-Object { ([string]$_."加速状态") -like '加速中*' -and ([string]$_."探测路径") -eq '直连' })
+            if ($fake.Count -gt 0) {
+                Write-C ("      注意：有 {0} 轮显示「加速中」，但探测包其实走了直连 —— 那些轮次的数字是原链路，不是加速后的。" -f $fake.Count) 'Yellow'
+            }
+        }
         Write-C '      带「进程模式 / 路由模式 / 未连接」的行是 11-27 之前用旧词表记的（那时还没分「厂商·传输方式·厂商模式」）。' 'DarkGray'
         Write-C '      要看能不能横着比，请看下面那张「是否加速」表 —— 那张已经把新旧词归并成同一套说法。' 'DarkGray'
 
@@ -2992,11 +3045,37 @@ elseif ($lb -like '已运行*')                      { $bk = '加速器在跑' }
 function Invoke-Loop {
     Initialize-LogCsv
     $gw    = Resolve-Gateway
+    # 开机自启比网络就绪还早 20～40 秒是常态：那时默认网关还没下发，第一个 ping 就会抛异常，
+    # 整个后台进程会跟着死掉（实测 2026-11-28 23:19:37 自启后一行数据都没有）。
+    # 所以先等一等网络，等到「有网关」或者「公网能 ping 通」再开始采样；最多等 180 秒。
+    if (-not $gw) {
+        $deadline = (Get-Date).AddSeconds(180)
+        $said = $false
+        $probe = New-Object System.Net.NetworkInformation.Ping
+        try {
+            while ((Get-Date) -lt $deadline) {
+                if (-not $said) {
+                    Write-RunLog '还取不到默认网关（多半是刚开机、网络没起来），先等网络就绪，最多等 180 秒'
+                    $said = $true
+                }
+                Start-Sleep -Seconds 3
+                $gw = Resolve-Gateway
+                if ($gw) { break }
+                $ok = $false
+                try { $ok = ($probe.Send($script:TargetIp, 1200).Status -eq 'Success') } catch { $null = $_ }
+                if ($ok) { break }
+            }
+        }
+        finally { $probe.Dispose() }
+        if ($gw) { Write-RunLog ('网络已就绪，默认网关=' + $gw) }
+        else     { Write-RunLog '等了 180 秒仍然取不到网关，先只测公网继续跑' }
+    }
     $hasGw = -not [string]::IsNullOrWhiteSpace($gw)
     $gwShow = if ($hasGw) { $gw } else { '（没取到，本轮只测公网）' }
 
     Write-RunLog "开始采样：PID=$PID  网关=$gwShow  目标=$($script:TargetIp)  每轮 ${PacketCount} 包×${GapMs}ms  轮间隔 ${IntervalSec}s  数据=$LogCsv"
 
+    $failStreak = 0
     while ($true) {
         # 任何单轮故障都不能让整体监控退出 —— 这是无人值守的后台进程，
         # 悄悄死掉比记歪一行数据糟糕得多。出错就记一笔、歇 5 秒、下一轮接着来。
@@ -3020,7 +3099,13 @@ function Invoke-Loop {
 
             $acc = Get-AccelState
 
-            $line = '{0},{1},{2},{3},{4},{5},{6},{7},{8},{9},{10},{11},{12},{13},{14},{15},{16},{17},{18},{19}' -f `
+            # 这一轮的探测包到底走了哪条路：直接取 Get-AccelState 里 Find-NetRoute 的实测结果，
+            # 不额外发请求，也不靠「它是路由模式」倒推。
+            $probePath = ''
+            if     ($acc.ProbeVia -like '加速隧道*') { $probePath = '隧道' }
+            elseif ($acc.ProbeVia -like '直连*')     { $probePath = '直连' }
+
+            $line = '{0},{1},{2},{3},{4},{5},{6},{7},{8},{9},{10},{11},{12},{13},{14},{15},{16},{17},{18},{19},{20}' -f `
                 $time, $gwAvg, $gwJit, $gwLoss, $gwPeak,
                 $pair.Wan.Avg, $pair.Wan.Jitter, $pair.Wan.Loss, $pair.Wan.Max,
                 $syncFlag, $verdict,
@@ -3032,12 +3117,19 @@ function Invoke-Loop {
                 ($acc.RelayIp -replace ',', '、'),
                 ($acc.RelayMap -replace ',', '、'),
                 ($acc.Region -replace ',', '、'),
-                ($acc.RelayProc -replace ',', '、')
+                ($acc.RelayProc -replace ',', '、'),
+                $probePath
 
             [System.IO.File]::AppendAllText($LogCsv, $line + "`r`n", $Utf8NoBom)
+            $failStreak = 0
         }
         catch {
-            Write-RunLog "单轮出错，已跳过继续：$($_.Exception.Message)"
+            # 连续失败时不要把日志刷爆，但也不能像以前那样只记一次就静默 ——
+            # 「不知道什么时候停的」就是这么来的。前 3 次全记，之后每 12 次记一条。
+            $failStreak++
+            if ($failStreak -le 3 -or ($failStreak % 12) -eq 0) {
+                Write-RunLog "第 $failStreak 轮连续出错，已跳过继续：$($_.Exception.Message)"
+            }
             Start-Sleep -Seconds 5
         }
 
