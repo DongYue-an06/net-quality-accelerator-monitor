@@ -1370,6 +1370,45 @@ function Get-RelayNode {
     }
     return @($res)
 }
+function Get-AccelAbroadPeer {
+    <#  连接型判据（额外层，只在日志层认不出时用）：
+        看加速器进程有没有连着境外地址。国内连接一律不算 —— UU 空闲时只连国内边控，
+        真正加速时才会连香港中继（如 103.28.54.x，属 Valve 香港中继段）。
+        返回 Hit/Ip/Place/Count；查不到归属地时不判命中（宁可不说，也不瞎说）。 #>
+    param([object[]]$Procs)
+
+    $res = [pscustomobject]@{ Hit = $false; Ip = ''; Place = ''; Count = 0 }
+
+    $ids = @()
+    foreach ($p in @($Procs)) {
+        if ($p -and $p.Id) { $ids += [int]$p.Id }
+    }
+    if ($ids.Count -eq 0) {
+        $ids = @(Get-AccelProcess | ForEach-Object { [int]$_.Id })
+    }
+    if ($ids.Count -eq 0) { return $res }
+
+    $priv = '^(10\.|127\.|169\.254\.|192\.168\.|172\.(1[6-9]|2[0-9]|3[01])\.|100\.(6[4-9]|[7-9][0-9]|1[01][0-9]|12[0-7])\.|0\.0\.0\.0$|169\.|224\.|239\.|::|fe80|fc|fd)'
+    $ips = @(Get-NetTCPConnection -State Established -ErrorAction SilentlyContinue |
+        Where-Object { $ids -contains [int]$_.OwningProcess } |
+        ForEach-Object { [string]$_.RemoteAddress } |
+        Where-Object { $_ -and ($_ -notmatch $priv) } |
+        Sort-Object -Unique)
+    if ($ips.Count -eq 0) { return $res }
+
+    $res.Count = $ips.Count
+    $asked = 0
+    foreach ($ip in $ips) {
+        $allow = ($asked -lt 3)
+        $place = Resolve-IpPlace -Ip $ip -AllowQuery $allow
+        if ($allow) { $asked++ }
+        if ($place -and ($place -notmatch '^中国')) {
+            $res.Hit = $true; $res.Ip = $ip; $res.Place = $place
+            return $res
+        }
+    }
+    return $res
+}
 function Get-AccelState {
     <#  合成加速器状态：通用信号 + 适配器增强 + 兜底。
         返回的 Label 直接写进 CSV 的「加速状态」列。 #>
@@ -1510,9 +1549,16 @@ function Get-AccelState {
         $notes += ('{0} 的客户端在跑，但日志里最后一条状态不是「加速中」，所以此刻没在加速' -f $adapterQuiet)
     } elseif ($wfp.Running) {
         # WFP 型：客户端活着、驱动在跑，但不建网卡也不改路由 —— 脚本看不出此刻是否真在加速
-        $label = '已运行·WFP型'
-        $notes += ('检测到 {0} 的 WFP 驱动在跑（{1}）—— 这类加速器按进程过滤流量，不建网卡也不改路由，脚本看不出它此刻是否在加速，只能确认客户端开着' -f $wfp.Vendor, ($wfp.Drivers -join '、'))
-    } elseif ($sig.Level -eq 'weak') {
+          # 连接型判据（额外层，以日志层为主）：日志读不出来时，看它有没有连境外地址
+          $abroad = Get-AccelAbroadPeer -Procs $wfp.Procs
+          if ($abroad.Hit) {
+              $connected = $true
+              $label = '加速中·WFP型（按连接判断）'
+              $notes += ('{0} 的 WFP 驱动在跑（{1}）；日志读不出，但它此刻连着境外地址 {2}（{3}）—— 这条结论是按连接推断的，不是日志里写的' -f $wfp.Vendor, ($wfp.Drivers -join '、'), $abroad.Ip, $abroad.Place)
+          } else {
+              $label = '已运行·WFP型'
+              $notes += ('检测到 {0} 的 WFP 驱动在跑（{1}）—— 这类加速器按进程过滤流量，不建网卡也不改路由，日志也读不出；它当前的对外连接都是国内的，看不出此刻是否在加速' -f $wfp.Vendor, ($wfp.Drivers -join '、'))
+          }    } elseif ($sig.Level -eq 'weak') {
         $label = '不确定'
         $notes += '有疑似接管的迹象，但证据不足，不敢断定'
     }
