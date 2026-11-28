@@ -579,6 +579,16 @@ $AccelSiblingExes = '(?i)(booster|accel|jiasu|speedup|vpn)'
 $AccelTitleDeny   = '(?i)^(msedge|chrome|firefox|iexplore|opera|brave|vivaldi|360se|360chrome|qqbrowser|sogouexplorer|thunderbird|devenv|code|notepad|explorer|wechat|qq|cloudmusic|steamwebhelper)$'
 $AccelProcHints = '加速|网游|accelerator|gameboost|game booster|vpn|tunnel|proxy|clash|v2ray|wireguard|openvpn|leigod|雷神|奇游|qiyou|biubiu|etalien|alien|bmoptimizer|networkdaemon|guguai|古怪|xunyou|迅游|uu_|uu\.exe|netease|网易|heybox|小黑盒|xlacc|迅雷|glacc|给梨|ybb|游帮帮|xianniu|鲜牛|akplatform|ttvoice|ccspeed|ccjs|tmplatform|xaoyao'
 
+# ── 「疑似 VPN 进程」专用名单（v11.2）──
+# 老板要求：识别范围不能只限游戏加速器。游戏加速器名单（$AccelProcHints）里虽然也带 vpn/clash/v2ray 这几个词，
+# 但那只是为了「别漏」；真按厂商区分，VPN 用的是另一批东西：Wintun 隧道、socks 入站、订阅链接，
+# 而且很多 VPN 客户端名字里一个「加速」都没有（Tailscale / WireGuard / FortiClient），不进这份名单就永远看不见。
+$VpnProcHints = '(?i)(openvpn|wireguard|wg\.exe|wintun|tap-windows|softether|tailscale|zerotier|netbird|cloudflare.?warp|warp-svc|1\.1\.1\.1|clash|mihomo|v2ray|xray|sing-box|nekoray|hiddify|qv2ray|shadowsocks|ss-local|trojan|anyconnect|openconnect|forticlient|globalprotect|forti?vpn|nordvpn|expressvpn|surfshark|protonvpn|windscribe|astrill|purevpn|ipvanish|hide\.me|tunnelbear|hotspot.?shield|ivacy|mullvad|letsvpn|astrillvpn|psiphon|latern|\bvpn\w*)'
+# VPN 的路径词（比加速器那套多几个技术型关键词）
+$VpnPathTokens = '(?i)(openvpn|wireguard|wintun|softether|tailscale|zerotier|clash|mihomo|v2ray|xray|sing-?box|nekoray|hiddify|shadowsocks|trojan|anyconnect|openconnect|forticlient|globalprotect|vpn)'
+# 「加速器 + VPN」合起来的路径词：模块路径归属判据要用（E5）
+$AccelOrVpnPathTokens = '(?i)(jsq|jiasu|jiasuqi|accel|accelerat|booster|speedup|speed ?up|vpn|qihang|openvpn|wireguard|wintun|softether|tailscale|zerotier|clash|mihomo|v2ray|xray|sing-?box|nekoray|hiddify|shadowsocks|trojan|anyconnect|openconnect|forticlient|globalprotect)'
+
 # ── 「疑似加速器进程」的多信号取证（v10.9）──
 # 光靠名字认不出没登记过的厂商（老板 2026-11-29 问的就是这个），所以再加几组
 # 跟厂牌无关的证据。下面这份是「公共零件」的模块名（全小写），不是厂商名：
@@ -757,6 +767,28 @@ function Get-AccelProcess {
     #>
     $res = New-Object System.Collections.ArrayList
 
+
+    # ── 进程表按 pid 建索引（v11.2）：父子链判据要用，顺便避免主循环里重复 Get-Process ──
+    $allProcs = @(Get-Process -ErrorAction SilentlyContinue)
+    $procById = @{}
+    foreach ($q in $allProcs) { $procById[[int]$q.Id] = $q }
+    # 父进程表：PS 5.1 的 Get-Process 返回的是 .NET Framework 的 Process，没有 .Parent 属性，
+    # 只能走一次 CIM 把 ProcessId→ParentProcessId 全取下来（约 0.2 秒，一轮只取一次）。
+    $parentOf = @{}
+    try {
+        foreach ($ci in @(Get-CimInstance -ClassName Win32_Process -Property ProcessId, ParentProcessId -ErrorAction SilentlyContinue)) {
+            $parentOf[[int]$ci.ProcessId] = [int]$ci.ParentProcessId
+        }
+    } catch { $parentOf = @{} }
+    # 「便宜版」的疑似判定：只看名字 / 路径，不碰模块表 —— 父进程链最多往上爬 3 层，
+    # 每层都去遍历模块表会把 Detect 从 15 秒拖到分钟级。
+    $cheapAccel = @{}
+    foreach ($q in $allProcs) {
+        $qp = ''
+        try { $qp = [string]$q.Path } catch { $qp = '' }
+        if ([string]::IsNullOrWhiteSpace($qp)) { continue }
+        if (($qp -match $AccelProcHints) -or ($qp -match $VpnProcHints) -or ($qp -match $AccelPathTokens)) { $cheapAccel[[int]$q.Id] = $true }
+    }
     # ── 网络一次性取全，按 pid 复用，避免每个进程各查一遍 ──
     $conns = @()
     try { $conns = @(Get-NetTCPConnection -ErrorAction SilentlyContinue) } catch { $conns = @() }
@@ -805,7 +837,7 @@ function Get-AccelProcess {
         }
     }
 
-    foreach ($p in @(Get-Process -ErrorAction SilentlyContinue)) {
+    foreach ($p in $allProcs) {
         $path = ''
         try { $path = [string]$p.Path } catch { $path = '' }
         if ([string]::IsNullOrWhiteSpace($path)) { continue }
@@ -819,10 +851,18 @@ function Get-AccelProcess {
         # 弱证据必须两条：标题能仿（浏览器打开一个「XX加速器」的网页标题就中），
         # 路径能凑巧，单看一条都容易误报 —— DSH 自己的会话标题就误报过一次。
         $strong = $false
+        $isVpn   = $false   # 名字 / 模块像 VPN（v11.2）
+        $isAccel = $false   # 名字像游戏加速器
         $weakCnt = 0
 
         # ① 名称
-        if (($path -match $AccelProcHints) -or ($dir -match $AccelProcHints)) { [void]$hits.Add('名称'); $strong = $true }
+        # 先判 VPN 名字：$AccelProcHints 里本来就带 vpn|clash|v2ray 这类词，
+        # 若先判加速器会把 Clash / Tailscale 一律记成「游戏加速器」。
+        if (($path -match $VpnProcHints) -or ($dir -match $VpnProcHints)) { [void]$hits.Add('VPN 名称'); $strong = $true; $isVpn = $true }
+        if (($path -match $AccelProcHints) -or ($dir -match $AccelProcHints)) {
+            [void]$hits.Add('名称'); $strong = $true
+            if (-not $isVpn) { $isAccel = $true }   # 名字同时像 VPN 的（如 openvpn），只记 VPN，不重复记加速器
+        }
 
         # ② 窗口标题
         $win = 0
@@ -856,6 +896,28 @@ function Get-AccelProcess {
             }
             if (@($myDirCache[$dir]).Count -gt 0) {
                 [void]$hits.Add(('同目录有 {0}' -f (@($myDirCache[$dir]) -join '、'))); $weakCnt++
+
+        # ②d 父进程链：父进程本身已经像加速器 / VPN，这个子进程也算一份弱证据。
+        #     逍遥的 xiaoyao_booster.exe 就是 XaoYao.exe 用 --config-stdin 拉起来的；
+        #     Electron 型界面（主进程拉一堆子进程）同理。只往上爬 3 层，再高就没意义了。
+        $myPid0 = 0
+        try { $myPid0 = [int]$p.Id } catch { $myPid0 = 0 }
+        if ($myPid0 -gt 0 -and $parentOf.ContainsKey($myPid0)) {
+            $hopPid = [int]$parentOf[$myPid0]
+            $hop    = 0
+            while ($hopPid -gt 0 -and $hop -lt 3) {
+                if ($cheapAccel.ContainsKey($hopPid)) {
+                    $hopName = ''
+                    if ($procById.ContainsKey($hopPid)) { $hopName = [string]$procById[$hopPid].ProcessName }
+                    if (-not $hopName) { $hopName = ('PID ' + $hopPid) }
+                    [void]$hits.Add(('父进程是 {0}' -f $hopName)); $weakCnt++
+                    break
+                }
+                if (-not $parentOf.ContainsKey($hopPid)) { break }
+                $hopPid = [int]$parentOf[$hopPid]
+                $hop++
+            }
+        }
             }
         }
 
@@ -874,19 +936,36 @@ function Get-AccelProcess {
         if ($myId -gt 0 -and $listenPids.ContainsKey($myId)) { $scanMods = $true }
         if ($scanMods) {
             $modHits = @()
+            $modPathHit = ''
             try {
                 foreach ($m in $p.Modules) {
                     $mn = ''
                     try { $mn = [System.IO.Path]::GetFileName([string]$m.FileName) } catch { $mn = '' }
                     if (-not $mn) { continue }
+                    # 模块路径归属：这个 DLL 是从哪个目录加载的。比「零件名」更硬 ——
+                    # 完全自研 SDK 的新厂商零件名认不出，但 DLL 的安装路径出卖它。
+                    # 只认不在 Windows 目录下的路径：系统 DLL 里也有一堆带 accel / proxy 字样的。
+                    $mp = ''
+                    try { $mp = [string]$m.FileName } catch { $mp = '' }
+                    if ($mp -and ($mp -notmatch '(?i)^[a-z]:\\windows\\') -and ($mp -match $AccelOrVpnPathTokens)) {
+                        if (-not $modPathHit) { $modPathHit = $mp }
+                        # 同一个 DLL，路径里是 VPN 技术词（clash / wireguard / sing-box …）就记 VPN 类型
+                        if ($mp -match $VpnPathTokens) { $isVpn = $true }
+                    }
                     if ($AccelEngineFiles -contains $mn.ToLower()) {
                         if ($modHits -notcontains $mn) { $modHits += $mn }
+                        # Wintun 是 WireGuard 系 VPN 的隧道网卡驱动，游戏加速器不用它 —— 见到就记 VPN
+                        if ($mn.ToLower() -in @('wintun.dll', 'libwintun.dll', 'wireguard.dll')) { $isVpn = $true }
                     }
                 }
             } catch { $modHits = @() }   # 有的进程（受保护 / 别的会话）读不到模块表，跳过就是
             if ($modHits.Count -gt 0) {
                 [void]$hits.Add(('引擎 {0}' -f ($modHits -join ' + ')))
                 $strong = $true
+            if ($modPathHit) {
+                [void]$hits.Add(('模块来自加速器目录（{0}）' -f [System.IO.Path]::GetFileName($modPathHit)))
+                $strong = $true
+            }
             }
         }
         # ④ 本地代理中转：有别的进程连进它在本机的回环端口。
@@ -909,6 +988,11 @@ function Get-AccelProcess {
 
         if (-not $strong -and $weakCnt -lt 2) { continue }
 
+        # 类型：游戏加速器 / VPN / 两者都像。老板 2026-11-29 要求识别范围不能只限游戏加速器。
+        $kindType = '加速器'
+        if ($isVpn -and -not $isAccel) { $kindType = 'VPN' }
+        elseif ($isVpn -and $isAccel)  { $kindType = '加速器+VPN' }
+
         # 状态：这进程到底是「软件开着」还是「只是后台服务在跑」。
         # 判据只有两条，都骗不了人：
         #   会话 0 = Windows 服务会话，跑在这儿的不可能是一个有人打开了的界面；
@@ -926,6 +1010,8 @@ function Get-AccelProcess {
             HasWindow = $win
             Kind      = $kind
             Why       = ($hits -join '；')
+            Type      = $kindType
+            Vpn       = $isVpn
         })
     }
 
@@ -951,6 +1037,10 @@ function Get-AccelProcess {
         }
         [void]$merged.Add([pscustomobject]@{
             Id        = [int]$hero.Id
+            Type      = $(if (@($items | Where-Object { [string]$_.Type -eq '加速器+VPN' }).Count -gt 0) { '加速器+VPN' }
+                          elseif (@($items | Where-Object { [string]$_.Type -eq 'VPN' }).Count -gt 0 -and @($items | Where-Object { [string]$_.Type -eq '加速器' }).Count -gt 0) { '加速器+VPN' }
+                          elseif (@($items | Where-Object { [string]$_.Type -eq 'VPN' }).Count -gt 0) { 'VPN' }
+                          else { '加速器' })
             Name      = [string]$hero.Name
             Path      = [string]$hero.Path
             SessionId = [int]$hero.SessionId
@@ -2228,10 +2318,11 @@ function Show-AccelProbe {
             if ([int]$p.Count -gt 1) { $nm = ('{0} ×{1}' -f $nm, [int]$p.Count) }
             $why = [string]$p.Why
             if (-not $why) { $why = '—' }
-            $prRows += ,@($nm, [string]$p.Kind, $why, [string]$p.Path)
+            $prRows += ,@($nm, [string]$p.Type, [string]$p.Kind, $why, [string]$p.Path)
         }
-        Write-Table -Header @('进程', '状态', '依据', '路径') -Align @('Left', 'Left', 'Left', 'Left') -Rows $prRows
-        Write-C '      依据＝凭什么认定它是加速器：名称＝路径或进程名命中名单；引擎＝它自己加载了某家 SDK 的公共组件（零件名，不是厂商名）；标题＝窗口标题含「加速器 / VPN」（仅旁证，不单独认定）；本地代理＝有别的进程连它的回环端口（弱证据）；本地代理中转＝再加「境外已建立 ≥3 条」（强证据）。' 'DarkGray'
+        Write-Table -Header @('进程', '类型', '状态', '依据', '路径') -Align @('Left', 'Left', 'Left', 'Left', 'Left') -Rows $prRows
+        Write-C '      依据＝凭什么认定它：名称＝路径或进程名命中名单；VPN 名称＝命中了 VPN 专项名单（Clash / WireGuard / Tailscale / openvpn …）；引擎＝它自己加载了某家 SDK 的公共组件（零件名，不是厂商名）；模块来自加速器目录＝它加载的 DLL 就在加速器/VPN 的安装目录里（v11.2 新加，比零件名硬）；标题＝窗口标题含「加速器 / VPN」（仅旁证，不单独认定）；父进程是 X＝其父进程本身就疑似（v11.2 新加，弱证据）；本地代理＝有别的进程连它的回环端口（弱证据）；本地代理中转＝再加「境外已建立 ≥3 条」（强证据）。' 'DarkGray'
+        Write-C '      类型＝加速器（游戏加速器）／VPN（含 Clash、WireGuard、Tailscale 这类非游戏加速器）／加速器+VPN。' 'DarkGray'
         Write-C '      已打开＝有窗口，软件正开着；后台服务＝随系统启动的服务，软件本身没打开；无界面＝开着但没有主窗口。' 'DarkGray'
         Write-C '      ×N＝同一个 exe 起了 N 个进程（Electron 类界面常见），按路径合并成一行；只要有任意一个带窗口就算「已打开」。' 'DarkGray'
     } else {
