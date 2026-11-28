@@ -2317,10 +2317,45 @@ function Show-AccelProbe {
     } else {
         $layer2 = '日志适配层没认出厂商'
     }
-    Write-C ('  结论     : {0}' -f $acc.Label) $labelColor
+    # ── 多家同时加速时，「结论」只写一家会让人以为另一家没被认出来 ──
+    # 2026-11-29 老板同时点了古怪 + UU：下面那张逐家表两家都在，
+    # 可「结论」还写着「加速中·古怪…」，看着就像 UU 没被识别。结论要按家列全。
+    $roster = @(Get-AccelRoster)
+    $accOn  = @($roster | Where-Object { [string]$_.State -eq '加速中' })
+    $concl  = $acc.Label
+    if ($accOn.Count -ge 2) {
+        $concl = ('加速中·{0}（{1} 家同时在加速）' -f (($accOn | ForEach-Object { [string]$_.Vendor }) -join '、'), $accOn.Count)
+        $labelColor = 'Green'
+    }
+    Write-C ('  结论     : {0}' -f $concl) $labelColor
+    if ($accOn.Count -ge 2) {
+        $firstOne = $true
+        foreach ($ao in $accOn) {
+            # roster 的 Why 前半句是「为什么算在加速」，后半句是游戏 / 区服 / 节点 / 模式，
+            # 前半句这里用不上（结论那行已经说了），只留后半句的明细。
+            $det = [string]$ao.Why
+            $det = $det -replace '^它的日志里最后一条是「加速成功」；?', ''
+            $det = $det -replace '^辅助进程 .+? 在跑；?', ''
+            if ([string]::IsNullOrWhiteSpace($det)) {
+                # 走到这里说明「为什么算在加速」那一句已经被剥掉了：可能是日志法、也可能是辅助进程法。
+                # 辅助进程那类（UU / 逍遥）本来就没有可读日志，说「日志说」是错的。
+                if ([string]$ao.Why -match '^辅助进程') {
+                    $det = '辅助进程在跑（这家没有可读日志，只能判到这一步）'
+                } else {
+                    $det = '它的日志说在加速，但没写出游戏 / 节点'
+                }
+            }
+            $tag = if ($firstOne) { '  同时加速 : ' } else { '             ' }
+            Write-C ('{0}{1} —— {2}' -f $tag, [string]$ao.Vendor, $det) 'Green'
+            $firstOne = $false
+        }
+    }
     Write-C ('  第一层   : {0}' -f $layer1) 'Gray'
     # 辅助进程判据命中的时候，第二层其实不是「日志」认出来的，措辞要改，不然自相矛盾
     if ($acc.WhenProc) { $layer2 = ('辅助进程判据认出 {0}' -f $acc.Vendor) }
+    if ($accOn.Count -ge 2) {
+        $layer2 = ('逐家认出 {0}' -f (($accOn | ForEach-Object { [string]$_.Vendor }) -join '、'))
+    }
     Write-C ('  第二层   : {0}' -f $layer2) 'Gray'
     $layer3 = '没看到 hosts 劫持 / 本机反代'
     if ($sig.ReverseProxy) {
@@ -2347,7 +2382,14 @@ function Show-AccelProbe {
     }
     # [6] 以前只印状态不印注；注里往往正是「为什么用不了」的原因（内核服务没装、日志已停止…）。
     if ($acc.Note) {
-        Write-C ('  说明     : {0}' -f $acc.Note) 'DarkGray'
+        # 多家同时加速时，这句注是「主判定那一家」的口径，直接原样印会和上面的结论打架
+        # （2026-11-29：古怪+UU 同时加速，结论写着两家在加速、注里却说「此刻没在加速」）。
+        if ($accOn.Count -ge 2) {
+            Write-C ('  说明     : （以下是「主判定」那一家的口径，多家同时开时以「同时加速」那几行为准）') 'DarkGray'
+            Write-C ('             {0}' -f $acc.Note) 'DarkGray'
+        } else {
+            Write-C ('  说明     : {0}' -f $acc.Note) 'DarkGray'
+        }
     }
 
     # ── 能力边界 ──
@@ -2892,6 +2934,15 @@ function Show-Status {
         default   { 'Cyan' }
     }
     Write-C ("  加速器   : {0}" -f $acc.Label) $accColor
+    # 逐家点名要 roster。注意：v11.5 里我把 Show-Status 这处的 `$roster = @(Get-AccelRoster)`
+    # 当成「重复计算」删掉了，结果下面「同时在场的加速器」那张表一直拿到 $null、再没打印过 ——
+    # 这里补回来，并且提前到「加速器」这行之前算，好顺手把多家同时加速的名字说出来。
+    $roster = @(Get-AccelRoster)
+    # 多家同时加速时，主判定只报一家 —— 补一行把其余几家的名字说出来（明细在下面的逐家表）
+    $accOnS = @($roster | Where-Object { [string]$_.State -eq '加速中' })
+    if ($accOnS.Count -ge 2) {
+        Write-C ('  同时在加速 : {0}（{1} 家）' -f (($accOnS | ForEach-Object { [string]$_.Vendor }) -join '、'), $accOnS.Count) 'Green'
+    }
 
     if ($acc.Connected) {
         # 有的加速器只记 gameid、记不到游戏名（CC 就是这样），但区服是有的 ——
@@ -2927,7 +2978,7 @@ function Show-Status {
 
     # 多家同时在场时逐个列出来（v11.4）。只有一家就省掉这张表 —— 上面那些行已经把
     # 游戏 / 节点 / 服务器 / 出口都写全了，再列一遍是重复。
-    $roster = @(Get-AccelRoster)
+    # roster 已经在函数开头算过了，这里直接用
     if ($roster.Count -ge 2) {
         Write-Host ''
         Write-C ('  同时在场的加速器：{0} 家（上面只展开了其中一家）' -f $roster.Count) 'Cyan'
