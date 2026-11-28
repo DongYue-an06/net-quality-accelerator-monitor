@@ -451,6 +451,14 @@ function Get-Verdict {
     param($Wan, $Gw, [bool]$HasGateway, [bool]$Correlated)
 
     if ($null -eq $Wan -or $Wan.Avg -eq '' -or [int]$Wan.Loss -ge 100) { return '无法探测' }
+    # 一个包都没回来时，写入侧存的是 0/0/0（不是 100% 丢包）。
+    # 真实链路不可能「平均 0ms 且抖动 0ms」，那说明这一轮根本没有数据，
+    # 不能因为它看起来「又快又不丢包」就当成正常 —— 那是把「不知道」美化成了「很好」。
+    $wAvg = 0; $wJit = 0; $wLoss = 0
+    if ($Wan.Avg    -ne '') { $wAvg  = [int]$Wan.Avg }
+    if ($Wan.Jitter -ne '') { $wJit  = [int]$Wan.Jitter }
+    if ($Wan.Loss   -ne '') { $wLoss = [int]$Wan.Loss }
+    if ($wAvg -le 0 -and $wJit -le 0 -and $wLoss -le 0) { return '无法探测' }
 
     $avg      = [int]$Wan.Avg
     $jitter   = [int]$Wan.Jitter
@@ -2638,6 +2646,29 @@ function Show-Report {
             $fake = @($pathRows | Where-Object { ([string]$_."加速状态") -like '加速中*' -and ([string]$_."探测路径") -eq '直连' })
             if ($fake.Count -gt 0) {
                 Write-C ("      注意：有 {0} 轮显示「加速中」，但探测包其实走了直连 —— 那些轮次的数字是原链路，不是加速后的。" -f $fake.Count) 'Yellow'
+            }
+            # 隧道内「本地应答」检测 —— 隧道只会更慢，不会更快。
+            # 若某轮走隧道却明显快于「直连且测到了」的基线，说明包没真的出去，
+            # 多半是隧道里的本地代理替探测目标回了包。这类数字不进统计结论。
+            $dirOk = @($pathRows | Where-Object { ([string]$_."探测路径") -eq '直连' -and ([string]$_."判定") -ne '无法探测' -and ((ToInt $_."公网_平均ms") -gt 0) })
+            $tunNoResp = @($pathRows | Where-Object { ([string]$_."探测路径") -eq '隧道' -and ([string]$_."判定") -eq '无法探测' })
+            if ($dirOk.Count -ge 10) {
+                $baseMs = [double](($dirOk | ForEach-Object { ToInt $_."公网_平均ms" } | Measure-Object -Average).Average)
+                if ($baseMs -gt 0) {
+                    $tooFast = @($pathRows | Where-Object { ([string]$_."探测路径") -eq '隧道' -and ([string]$_."判定") -ne '无法探测' -and ((ToInt $_."公网_平均ms") -gt 0) -and ((ToInt $_."公网_平均ms") -lt ($baseMs * 0.6)) })
+                    if ($tooFast.Count -gt 0) {
+                        Write-C ("      注意：{0} 轮走隧道却比直连基线（{1}ms）快 40% 以上 —— 隧道不可能更快，" -f $tooFast.Count, [int]$baseMs) 'Yellow'
+                        Write-C '            这些是隧道里的本地代理替探测目标回了包，测到的不是真实链路，别当数据用。' 'Yellow'
+                        foreach ($r in @($tooFast | Select-Object -First 5)) {
+                            Write-C ("            {0}  公网 {1}ms（直连基线 {2}ms）" -f $r.时间, (ToInt $r."公网_平均ms"), [int]$baseMs) 'DarkGray'
+                        }
+                    }
+                }
+            } else {
+                Write-C '      隧道内本地应答检测：直连样本不足 10 轮，暂不判断（多采点直连再回来看）。' 'DarkGray'
+            }
+            if ($tunNoResp.Count -gt 0) {
+                Write-C ("      另有 {0} 轮走隧道时完全测不到（ICMP 进隧道回不来）—— 那是「不知道」，不是「网络差」。" -f $tunNoResp.Count) 'DarkGray'
             }
         }
         Write-C '      带「进程模式 / 路由模式 / 未连接」的行是 11-27 之前用旧词表记的（那时还没分「厂商·传输方式·厂商模式」）。' 'DarkGray'
