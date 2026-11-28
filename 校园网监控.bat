@@ -16,6 +16,7 @@ echo    [4]   Éú³É·ÖÎö±¨¸æ  º¬ÅĞ¶¨´ÊËµÃ÷
 echo    [5]   ÉèÖÃÌ½²âÄ¿±ê  Ä¬ÈÏ 223.5.5.5
 echo    [6]   Ì½²â¼ÓËÙÆ÷    ¿´½Å±¾ÈÏ²»ÈÏµÃ³öÄãÓÃµÄ¼ÓËÙÆ÷
 echo    [7]   ²é¿´ÀúÊ·±¨¸æ  ·­¿´Ã¿´ÎÍ£Ö¹Ê±×Ô¶¯´æµÄ±¨¸æ
+echo    [8]   ¿ª»ú×ÔÆô      ¹Ø»úÖØÆôºó×Ô¶¯»Ö¸´²ÉÑù£¨Ä¬ÈÏ¹Ø£©
 echo    [0]   ÍË³ö
 echo.
 echo   µ±Ç°Ì½²âÄ¿±ê:
@@ -33,6 +34,7 @@ if "%ch%"=="4" powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0Ğ£Ô°Íø¼
 if "%ch%"=="5" goto settarget
 if "%ch%"=="6" powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0Ğ£Ô°Íø¼à¿Ø.ps1" -Action Detect
 if "%ch%"=="7" powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0Ğ£Ô°Íø¼à¿Ø.ps1" -Action History
+if "%ch%"=="8" powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0Ğ£Ô°Íø¼à¿Ø.ps1" -Action Autostart
 if "%ch%"=="0" exit /b
 
 echo.

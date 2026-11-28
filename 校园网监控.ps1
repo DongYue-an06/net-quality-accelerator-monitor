@@ -85,7 +85,7 @@
 
 [CmdletBinding()]
 param(
-    [ValidateSet('Toggle', 'Start', 'Stop', 'Status', 'Report', 'Detect', 'History', 'Run')]
+    [ValidateSet('Toggle', 'Start', 'Stop', 'Status', 'Report', 'Detect', 'History', 'Autostart', 'Run')]
     [string]$Action = 'Toggle',
 
     # 留空则自动取默认网关
@@ -143,6 +143,10 @@ function Write-RunLog {
 
 $MyPath = $PSCommandPath
 if ([string]::IsNullOrWhiteSpace($MyPath)) { $MyPath = $Invocation.MyCommand.Path }
+
+# 开机自启只写 HKCU 下一个 Run 项：不碰计划任务、不需要管理员、删掉那一条就彻底失效。
+$RunKeyPath   = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'
+$RunValueName = 'CampusNetMonitor'
 
 $Utf8NoBom = New-Object System.Text.UTF8Encoding($false)
 $Utf8Bom   = New-Object System.Text.UTF8Encoding($true)
@@ -1997,6 +2001,77 @@ function Initialize-LogCsv {
     [System.IO.File]::WriteAllText($LogCsv, $sb.ToString(), $Utf8Bom)
 }
 
+# ────────────────  开机自启（关机/重启后自动恢复采样）  ────────────────
+#
+# 为什么用注册表 Run 项，而不是计划任务 / 启动文件夹 + .bat：
+#   启动文件夹里放 .bat  → 会常驻一个 cmd.exe 中间层，白白多几 MB；
+#   计划任务             → 要注册到任务计划服务，用户明确说过不要；
+#   Run 项直接写 powershell → 开机只起 1 个进程，没有中间层，最省。
+#
+# 唯一的代价：控制台程序从 Run 项启动时会有一瞬黑框闪过（Windows 老毛病），
+# 之后就完全隐藏在后台了。-WindowStyle Hidden 能把它压到最短。
+
+function Get-AutostartCommand {
+    $exe = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
+    if (-not (Test-Path $exe)) { $exe = 'powershell.exe' }
+    # -NonInteractive：没人看着它，别等任何输入；-WindowStyle Hidden：不占屏幕
+    return ('"{0}" -NoProfile -NonInteractive -WindowStyle Hidden -ExecutionPolicy Bypass -File "{1}" -Action Run' -f $exe, $MyPath)
+}
+
+function Get-AutostartState {
+    $v = $null
+    try {
+        $v = (Get-ItemProperty -Path $RunKeyPath -Name $RunValueName -ErrorAction Stop).$RunValueName
+    }
+    catch { $v = $null }
+    return [pscustomobject]@{
+        Enabled = (-not [string]::IsNullOrWhiteSpace([string]$v))
+        Command = [string]$v
+    }
+}
+
+function Show-Autostart {
+    # 按一次切换一次：开了就关、关了就打，不需要再打字确认。
+    $st = Get-AutostartState
+    Write-Host ""
+    Write-C "---------- 开机自启 ----------" 'Cyan'
+
+    if ($st.Enabled) {
+        Remove-ItemProperty -Path $RunKeyPath -Name $RunValueName -ErrorAction SilentlyContinue
+        Write-C "  已关闭：以后开机不会自动开始采样。" 'Yellow'
+        Write-C "  （想恢复就再按一次 [8]）" 'Gray'
+    }
+    else {
+        if (-not (Test-Path $MyPath)) {
+            Write-C "  开启失败：找不到脚本本体" 'Red'
+            Write-C ("    " + $MyPath) 'DarkGray'
+            return
+        }
+        $cmd = Get-AutostartCommand
+        New-ItemProperty -Path $RunKeyPath -Name $RunValueName -Value $cmd -PropertyType String -Force | Out-Null
+        Write-C "  已开启：以后每次开机都会在后台自动开始采样。" 'Green'
+        Write-C "  不用再记得按 [1]，关机/重启也不会把数据断掉。" 'Green'
+    }
+
+    $st2 = Get-AutostartState
+    Write-Host ""
+    if ($st2.Enabled) {
+        Write-C "  当前状态 : 已开启" 'Green'
+        Write-C ("  注册表项 : {0}\{1}" -f $RunKeyPath, $RunValueName) 'DarkGray'
+        Write-C ("  启动命令 : {0}" -f $st2.Command) 'DarkGray'
+    }
+    else {
+        Write-C "  当前状态 : 未开启（默认就是关的）" 'Gray'
+    }
+
+    Write-Host ""
+    Write-C "  说明 :" 'DarkGray'
+    Write-C "    开机只起 1 个 powershell 进程，不挂 cmd 中间层、不建计划任务、不装服务 —— 这是最省内存的做法。" 'DarkGray'
+    Write-C "    写的只是当前用户 HKCU 下的一个启动项，不需要管理员权限；删掉那一条就彻底失效。" 'DarkGray'
+    Write-C "    开机时可能有一瞬黑框闪过（控制台程序的老毛病），随后完全隐藏在后台。" 'DarkGray'
+    Write-Host ""
+}
+
 function Get-MonitorPid {
     if (-not (Test-Path $PidFile)) { return $null }
     $text = Get-Content $PidFile -ErrorAction SilentlyContinue | Select-Object -First 1
@@ -2132,6 +2207,9 @@ function Show-Status {
         }
     }
     Write-C ("  内存     : {0}" -f $memShow) $memColor
+    $asState = Get-AutostartState
+    if ($asState.Enabled) { Write-C "  开机自启 : 已开启（关机重启后自动恢复）" 'Green' }
+    else { Write-C "  开机自启 : 未开启（按 [8] 开启）" 'DarkGray' }
     Write-C ("  连接     : {0}    链路 {1}    [{2}]" -f $linkInfo.Name, $linkInfo.LinkSpeed, $linkInfo.Alias)
     $gwShow = if ([string]::IsNullOrWhiteSpace($gw)) { '未检测到（只测公网）' } else { $gw }
     Write-C ("  默认网关 : {0}" -f $gwShow)
@@ -3025,7 +3103,10 @@ switch ($Action) {
     'Report' { Show-Report }
     'Detect' { Show-AccelProbe }
     'History' { Show-History }
+    'Autostart' { Show-Autostart }
     'Run'    {
+            # 开机自启走的是 -Action Run，没有 Start-Monitor 替它写 PID；自己写一份，[2] 才停得掉。
+            try { Set-Content -Path $PidFile -Value $PID -Encoding ASCII -ErrorAction Stop } catch { $null = $_ }
         try {
             Invoke-Loop
         }
