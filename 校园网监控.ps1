@@ -2306,15 +2306,20 @@ function Show-Status {
     }
 
     # 内存占用：它是常驻后台进程，跑一整天会不会越吃越多，看这个数最直接。
-    # 「工作集」= 进程实际占用的物理内存，任务管理器里那一列就是它。
+    # 「工作集」= 进程实际占用的物理内存，任务管理器里那一列就是它；
+    # 但它包含与其他进程共享的 .NET 运行时页面（同一台机器上空的 pwsh 工作集就有 80 MB），
+    # 看着会比真实占用大两三倍，所以同时给出「私有内存」—— 那才是它自己真正拿走的。
     $memShow  = '—（未运行）'
     $memColor = 'DarkGray'
+    $memNote  = ''
     if ($procId) {
         try {
-            $mp    = Get-Process -Id $procId -ErrorAction Stop
-            $memMb = $mp.WorkingSet64 / 1MB
-            $memShow  = ('{0:N1} MB' -f $memMb)
-            $memColor = if ($memMb -ge 300) { 'Yellow' } else { 'Gray' }
+            $mp     = Get-Process -Id $procId -ErrorAction Stop
+            $wsMb   = $mp.WorkingSet64 / 1MB
+            $privMb = $mp.PrivateMemorySize64 / 1MB
+            $memShow  = ('工作集 {0:N1} MB / 私有 {1:N1} MB' -f $wsMb, $privMb)
+            $memColor = if ($privMb -ge 200) { 'Yellow' } else { 'Gray' }
+            $memNote  = '工作集含共享页面，判断真实占用看「私有」'
         }
         catch {
             $memShow  = '读不到（进程可能刚退出）'
@@ -2322,6 +2327,7 @@ function Show-Status {
         }
     }
     Write-C ("  内存     : {0}" -f $memShow) $memColor
+    if ($memNote) { Write-C ("             （{0}）" -f $memNote) 'DarkGray' }
     $asState = Get-AutostartState
     if ($asState.Enabled) { Write-C "  开机自启 : 已开启（关机重启后自动恢复）" 'Green' }
     else { Write-C "  开机自启 : 未开启（按 [8] 开启）" 'DarkGray' }
