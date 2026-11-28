@@ -1483,7 +1483,7 @@ function Get-AccelState {
                 if (-not $ad.logpath -and -not $ad.logname) { continue }
             } elseif (-not $ad.logpath -and -not $ad.logname) {
                 # 配了 whenproc 却没配日志：辅助进程不在 = 可以确定此刻没在加速
-                $adapterQuiet = [string]$ad.name
+                if ($adapterQuiet) { $adapterQuiet = $adapterQuiet + '、' + [string]$ad.name } else { $adapterQuiet = [string]$ad.name }
                 continue
             }
         }
@@ -1541,7 +1541,7 @@ function Get-AccelState {
             # 客户端在跑、日志也读到了，但最后一条是「已停止」→ 此刻就是没加速。
             # 记下来，别让后面的 WFP / 隧道证据把它兜成「已运行」——
             # 2026-11-27 有 55 行被这么错标过（雷神 13:55–14:30 明明没在加速）。
-            $adapterQuiet = [string]$ad.name
+            if ($adapterQuiet) { $adapterQuiet = $adapterQuiet + '、' + [string]$ad.name } else { $adapterQuiet = [string]$ad.name }
             if ($s.Note) { $notes += [string]$s.Note }   # 顺手把「为什么用不了」带上（例如内核服务没装上）
             continue
         }
