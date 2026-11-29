@@ -1,6 +1,6 @@
 ﻿#requires -Version 5.1
 <#
-  网络质量与加速器监控  v12.6
+  网络质量与加速器监控  v12.7
   Net Quality & Accelerator Monitor
   一键开关 · 连续记录网络质量 · 自动识别游戏加速器与 VPN · 分析报表
 
@@ -129,7 +129,7 @@ $RunValueName = 'CampusNetMonitor'
 
 # ── 程序标识（状态页 / 报告 / 菜单统一用这几个常量，改版本只改这一处）──
 $AppName    = '网络质量与加速器监控'
-$AppVersion = 'v12.6'
+$AppVersion = 'v12.7'
 $AppAuthor  = '冬月 & DSH'
 
 $Utf8NoBom = New-Object System.Text.UTF8Encoding($false)
