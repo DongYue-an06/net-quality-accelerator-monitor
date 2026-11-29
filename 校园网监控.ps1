@@ -86,7 +86,7 @@
 
 [CmdletBinding()]
 param(
-    [ValidateSet('Toggle', 'Start', 'Stop', 'Status', 'Report', 'Detect', 'History', 'Autostart', 'Run')]
+    [ValidateSet('Toggle', 'Start', 'Stop', 'Status', 'Report', 'Detect', 'History', 'Autostart', 'Ensure', 'Run')]
     [string]$Action = 'Toggle',
 
     # 留空则自动取默认网关
@@ -2843,8 +2843,14 @@ function Initialize-LogCsv {
 # 之后就完全隐藏在后台了。-WindowStyle Hidden 能把它压到最短。
 
 function Get-AutostartCommand {
-    $exe = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
-    if (-not (Test-Path $exe)) { $exe = 'powershell.exe' }
+    # 和「手动开」用同一个解释器：手动走 pwsh.exe（找不到才退 powershell.exe）。
+    # 2026-11-29 实测：开机自启走的是 powershell 5.1，14:59:01 起了一轮就无声死掉
+    # （无托管异常、无 WER、无退出码），而手动用 pwsh 7 一直稳 —— 先统一引擎，少一个变量。
+    $exe = 'pwsh.exe'
+    if (-not (Get-Command pwsh.exe -ErrorAction SilentlyContinue)) {
+        $exe = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
+        if (-not (Test-Path $exe)) { $exe = 'powershell.exe' }
+    }
     # -NonInteractive：没人看着它，别等任何输入；-WindowStyle Hidden：不占屏幕
     return ('"{0}" -NoProfile -NonInteractive -WindowStyle Hidden -ExecutionPolicy Bypass -File "{1}" -Action Run' -f $exe, $MyPath)
 }
@@ -2918,6 +2924,52 @@ function Get-MonitorPid {
     return $null
 }
 
+# 读 CSV 最后一行的时间，返回「距现在多少分钟」；读不到返回 $null。
+# 「进程还在、但数据早停了」是最隐蔽的故障（假活），巡检必须能看出来。
+function Get-SampleAgeMin {
+    if (-not (Test-Path -LiteralPath $LogCsv)) { return $null }
+    try {
+        $lines = @(Get-Content -LiteralPath $LogCsv -ErrorAction Stop)
+        if ($lines.Count -lt 2) { return $null }
+        $hdr = @($lines[0] -split ',')
+        $idx = 0
+        for ($i = 0; $i -lt $hdr.Count; $i++) {
+            if ($hdr[$i].Trim().Trim('"') -eq '时间') { $idx = $i; break }
+        }
+        $last = @($lines[$lines.Count - 1] -split ',')
+        if ($last.Count -le $idx) { return $null }
+        $dt = [datetime]::ParseExact($last[$idx].Trim().Trim('"'), 'MM-dd HH:mm:ss', [Globalization.CultureInfo]::InvariantCulture)
+        $age = [math]::Round(((Get-Date) - $dt).TotalMinutes, 0)
+        if ($age -lt 0) { $age += 525600 }   # 跨年
+        return $age
+    }
+    catch { return $null }
+}
+
+# 巡检（-Action Ensure）：给「开机自启悄悄死掉」这种事兜底。
+# 计划任务每 N 分钟调它一次：进程没了就拉起来，进程在但数据停了就重启它。
+function Invoke-Ensure {
+    $procId = Get-MonitorPid
+    $age    = Get-SampleAgeMin
+    $ageTxt = if ($null -eq $age) { '读不到' } else { ('{0} 分钟前' -f [int]$age) }
+
+    if (-not $procId) {
+        Write-RunLog ('巡检：监控没在跑（最后数据 {0}），拉起' -f $ageTxt)
+        Start-Monitor
+        return
+    }
+
+    # 一轮约 20 秒采样 + 20 秒间隔，超过 6 分钟没有新数据一定不正常
+    if ($null -ne $age -and $age -gt 6) {
+        Write-RunLog ('巡检：进程在（PID={0}）但最后数据是 {1}，判定假活，先停再拉' -f $procId, $ageTxt)
+        & $PSCommandPath -Action Stop | Out-Null
+        Start-Sleep -Seconds 2
+        Start-Monitor
+        return
+    }
+
+    Write-RunLog ('巡检：正常（PID={0}，最后数据 {1}）' -f $procId, $ageTxt)
+}
 # ─────────────────────────────  各个动作  ─────────────────────────────
 
 function Start-Monitor {
@@ -4103,8 +4155,10 @@ switch ($Action) {
     'Detect' { Show-AccelProbe }
     'History' { Show-History }
     'Autostart' { Show-Autostart }
+    'Ensure' { Invoke-Ensure }
     'Run'    {
             # 开机自启走的是 -Action Run，没有 Start-Monitor 替它写 PID；自己写一份，[2] 才停得掉。
+            Write-RunLog ('自启/后台拉起：PID={0}  引擎={1}  参数=Run' -f $PID, $PSVersionTable.PSVersion.ToString())
             try { Set-Content -Path $PidFile -Value $PID -Encoding ASCII -ErrorAction Stop } catch { $null = $_ }
         try {
             Invoke-Loop
