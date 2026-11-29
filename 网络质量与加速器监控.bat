@@ -8,7 +8,9 @@ cls
 echo ==================================================
 echo        网络质量与加速器监控
 echo ==================================================
-echo        作者：冬月 ^& DSH        版本 v12.4
+set "APPVER=?"
+for /f "tokens=2 delims='" %%v in ('findstr /b /c:"$AppVersion" "%~dp0网络质量与加速器监控.ps1"') do set "APPVER=%%v"
+echo        作者：冬月 ^& DSH        版本 %APPVER%
 echo.
 echo    [1]   开始监控      后台运行，关掉窗口也不停
 echo    [2]   停止监控      会顺手把当前报告存档

@@ -40,3 +40,6 @@
 !/images/
 !/images/*.png
 !/images/*.jpg
+
+# 截图原图（保留在本机，不进仓库）
+/images/_originals/

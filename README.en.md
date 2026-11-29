@@ -26,11 +26,31 @@ That is exactly what this script records.
 
 ---
 
+## Screenshots
+
+> What each menu item actually looks like (click to open full size).
+> The third-party accelerator client visible in some shots is only there to show *what the monitor displays*; it is unrelated to this project.
+
+| Screen | What it shows |
+|---|---|
+| <img src="images/开始监控.png" width="560"> | **[1] Start monitoring** — spawns a background sampler; closing this window does not stop it. One round every 20 s |
+| <img src="images/关闭监控.png" width="560"> | **[2] Stop monitoring** — stops and writes a report into `历史报告\` automatically |
+| <img src="images/查看状态_运行中已加速.png" width="560"> | **[3] Status (while accelerating)** — which AP, whether probes go through the tunnel, which accelerator / node was recognised |
+| <img src="images/查看状态_运行中未加速.png" width="560"> | **[3] Status (no accelerator)** — just the two ping lines |
+| <img src="images/质量报告.png" width="560"> | **[4] Report** — grouped by hour / verdict / accelerator / node, with a verdict glossary at the end |
+| <img src="images/加速器探测_已加速路由模式.png" width="560"> | **[6] Detect: route mode** — it created a virtual adapter and inserted thousands of routes |
+| <img src="images/加速器探测_已加速进程模式.png" width="560"> | **[6] Detect: process mode** — nothing visible on adapters or routes; only its own log tells |
+| <img src="images/加速器探测_已加速进程模式_推断节点.png" width="560"> | **[6] Inferred node** — reverse-guessed from connection table + IP geolocation, and labelled *inferred* |
+| <img src="images/加速器探测_未加速.png" width="560"> | **[6] When nothing is accelerating** — says "no takeover seen" instead of guessing |
+| <img src="images/历史报告.png" width="560"> | **[7] Past reports** — one archived on every stop, so you can compare periods |
+| <img src="images/开机自启功能.png" width="560"> | **[8] Start at boot** — re-launches sampling after login (off by default) |
+
+---
 ## Quick start
 
 **Requirements**: Windows 10 / 11, PowerShell 5.1 (built in — PowerShell 7 not needed).
 
-1. Put the folder anywhere writable (not under `C:\Program Files`)
+1. Unzip the whole folder somewhere — **into its own folder**, not scattered onto your Desktop or into an existing folder, so it does not mix with your own files (and not into a directory that needs admin rights, such as `C:\Program Files`)
 2. Double-click **`网络质量与加速器监控.bat`**
 3. Press `1` to start monitoring — it runs in the background and **keeps running after you close the window**
 4. Play a few matches, or leave it on for hours, then press `4` for the report
