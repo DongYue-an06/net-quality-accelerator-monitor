@@ -187,7 +187,8 @@ No. Apart from node geolocation, which queries the public `ip-api.com` (IP only,
 采集加速器日志.bat              same, double-clickable
 加速器适配\                     log rules for 16 accelerators (.ini)
 README.md / README.en.md        Chinese / English docs
-AGENTS.md                       guide for AI agents (structure, conventions, pitfalls)
+AGENTS.md                       guide for AI agents (hard rules, conventions, pitfalls)
+DEVELOPMENT.md                  developer docs (architecture, verdict rules, performance, trade-offs)
 CHANGELOG.md                    version history
 LICENSE                         MIT
 项目记录.md                     development ledger: why each version changed, how it was verified

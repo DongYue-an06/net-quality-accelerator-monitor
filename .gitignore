@@ -15,6 +15,9 @@
 !/项目记录.md
 !/加速器测试流程.md
 !/README.md
+!/README.en.md
+!/DEVELOPMENT.md
+!/AGENTS.md
 !/CHANGELOG.md
 !/LICENSE
 !.gitattributes
@@ -32,8 +35,6 @@
 /日志采样/
 /_monitor.pid
 /_collector.pid
-!/AGENTS.md
-!/README.en.md
 
 # 截图（README 用）
 !/images/

@@ -1,7 +1,7 @@
 # AGENTS.md —— 给 AI 智能体的项目说明书
 
 > 这份文件写给**要改这个项目、或者要帮用户排查问题的 AI 智能体**（DSH / Claude / Codex / Cursor 等）。
-> 人类读者请看 [README.md](README.md) 或 [README.en.md](README.en.md)。
+> 人类读者请看 [README.md](README.md) 或 [README.en.md](README.en.md)；想搞懂「为什么这么写」看 [DEVELOPMENT.md](DEVELOPMENT.md)。
 >
 > 目标：让智能体在**不给用户添麻烦**的前提下读懂这个仓库、改对代码、验完再交。
 
@@ -39,7 +39,8 @@
 采集加速器日志.ps1/.bat    辅助工具：把某家加速器的日志捞出来，便于写新适配器
 加速器适配\*.ini           16 家厂商的日志读取规则（一个厂商一个文件，纯文本）
 README.md / README.en.md   中文 / 英文说明
-AGENTS.md                  本文件
+AGENTS.md                  本文件（硬约束 / 约定 / 坑 / 加适配器四步法）
+DEVELOPMENT.md             开发文档：架构、每轮生命周期、判定规则全表、性能账本、设计取舍、常见改动 SOP
 CHANGELOG.md               版本历史（从台账抽出的版本标题）
 项目记录.md                开发台账：每个版本「改了什么 / 为什么改 / 怎么验证 / 结果」
 加速器测试流程.md          新适配器的验收步骤

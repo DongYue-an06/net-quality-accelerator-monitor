@@ -187,7 +187,8 @@ powershell -File 网络质量与加速器监控.ps1 -Action Stop      # 停止�
 采集加速器日志.bat    同上，双击版
 加速器适配\           16 家加速器的日志读取规则（.ini）
 README.en.md          英文说明
-AGENTS.md             给 AI 智能体的项目说明书（结构 / 约定 / 坑 / 怎么扩适配器）
+AGENTS.md             给 AI 智能体的项目说明书（硬约束 / 约定 / 坑 / 怎么扩适配器）
+DEVELOPMENT.md        开发文档（架构 / 判定规则 / 性能账本 / 设计取舍）
 CHANGELOG.md          版本历史
 LICENSE               MIT
 项目记录.md           开发台账：每个版本为什么改、怎么验证、踩了什么坑
