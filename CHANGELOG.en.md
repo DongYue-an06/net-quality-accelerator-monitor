@@ -5,6 +5,8 @@
 > This file is compiled from the version entries in `项目记录.md`. **Newest at the top.**
 > Each entry records only "what changed"; why it changed, how it was verified, and what pitfalls were hit all live in `项目记录.md`.
 
+- **Docs** (2026-11-29) Repository front door: issue forms (bug with 10 fields, feature with 6, config pointing at the docs) + PR template (the nine self-checks plus four for a new adapter) + GitHub Actions checks (syntax must be clean, encoding and line endings, analyzer stats that do not fail the build); `.gitignore` now includes `.github/`
+- **Docs** (2026-11-29) The package gained `请双击网络质量与加速器监控bat文件使用.txt` (an eight-section first-run guide); rebuilt to 5.28 MB / 47 files and the release attachment was replaced (the script itself is still v12.8)
 - **Docs** (2026-11-29) `项目记录.en.md` went from an English abstract to a **full translation** (1,246 lines, all 91 entries); the distribution package was rebuilt as `net-quality-accelerator-monitor-v12.8.1.zip` (the script itself is still v12.8, tag `v12.8.1-2026-11-29`)
 - **Docs** (2026-11-29) Added `DEVELOPMENT.md` (developer docs: architecture / per-round lifecycle / full verdict-rule table / performance ledger / design tradeoffs / SOP for common changes); rewrote `加速器测试流程.md` as `加速器适配指南.md` (contributor-facing adapter and acceptance guide, git mv preserves history); the script itself is still v12.6
 - **v12.7** (2026-11-29) The .bat banner version number now reads automatically from the main script (it used to be hard-coded as v12.4, so version bumps were always missed); fixed the bug where an inserted line was LF and cmd shredded the for statement
