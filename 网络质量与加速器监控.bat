@@ -1,13 +1,14 @@
 @echo off
 chcp 936 >nul
 cd /d "%~dp0"
-title 网络质量监控
+title 网络质量与加速器监控
 
 :menu
 cls
 echo ==================================================
-echo            网络与加速器监控
+echo        网络质量与加速器监控
 echo ==================================================
+echo        作者：冬月 ^& DSH        版本 v12.4
 echo.
 echo    [1]   开始监控      后台运行，关掉窗口也不停
 echo    [2]   停止监控      会顺手把当前报告存档
@@ -28,14 +29,14 @@ echo.
 set "ch="
 set /p "ch=请输入数字后回车: "
 
-if "%ch%"=="1" powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0校园网监控.ps1" -Action Start
-if "%ch%"=="2" powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0校园网监控.ps1" -Action Stop
-if "%ch%"=="3" powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0校园网监控.ps1" -Action Status
-if "%ch%"=="4" powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0校园网监控.ps1" -Action Report
+if "%ch%"=="1" powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0网络质量与加速器监控.ps1" -Action Start
+if "%ch%"=="2" powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0网络质量与加速器监控.ps1" -Action Stop
+if "%ch%"=="3" powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0网络质量与加速器监控.ps1" -Action Status
+if "%ch%"=="4" powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0网络质量与加速器监控.ps1" -Action Report
 if "%ch%"=="5" goto settarget
-if "%ch%"=="6" powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0校园网监控.ps1" -Action Detect
-if "%ch%"=="7" powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0校园网监控.ps1" -Action History
-if "%ch%"=="8" powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0校园网监控.ps1" -Action Autostart
+if "%ch%"=="6" powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0网络质量与加速器监控.ps1" -Action Detect
+if "%ch%"=="7" powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0网络质量与加速器监控.ps1" -Action History
+if "%ch%"=="8" powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0网络质量与加速器监控.ps1" -Action Autostart
 if "%ch%"=="9" if exist "%~dp0诊断工具\清理诊断任务.ps1" powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0诊断工具\清理诊断任务.ps1"
 if "%ch%"=="0" exit /b
 

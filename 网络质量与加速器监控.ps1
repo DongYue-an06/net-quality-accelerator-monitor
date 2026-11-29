@@ -1,6 +1,7 @@
 ﻿#requires -Version 5.1
 <#
-  网络与加速器监控（原名：校园网质量监控）  v12.2
+  网络质量与加速器监控  v12.4
+  Net Quality & Accelerator Monitor
   一键开关 · 连续记录网络质量 · 自动识别游戏加速器与 VPN · 分析报表
 
   作者：冬月 & DSH
@@ -14,7 +15,7 @@
   挂着跑几个小时后，就能回答「几点开始卡、卡在最后一跳还是学校出口」。
 
   ── 普通用法（推荐）──
-  双击  校园网监控.bat  ，全部操作走菜单：
+  双击  网络质量与加速器监控.bat  ，全部操作走菜单：
      [1] 开始监控     后台运行，关掉窗口也不停
      [2] 停止监控     会顺手把当前报告存档
      [3] 查看状态     此刻连的是哪台 AP、走隧道还是直连、加速器认出了没有
@@ -25,12 +26,12 @@
      [8] 开机自启      关机重启后自动恢复采样（默认关）
 
   ── 命令行用法 ──
-    powershell -File 校园网监控.ps1 -Action Status     # 看此刻状态
-    powershell -File 校园网监控.ps1 -Action Report     # 生成分析报告
-    powershell -File 校园网监控.ps1 -Action Detect     # 探测加速器
-    powershell -File 校园网监控.ps1 -Action Start      # 后台开始采样
-    powershell -File 校园网监控.ps1 -Action Stop       # 停止并存档报告
-    powershell -File 校园网监控.ps1 -Action Ensure     # 巡检：没在跑就拉起（给计划任务用）
+    powershell -File 网络质量与加速器监控.ps1 -Action Status     # 看此刻状态
+    powershell -File 网络质量与加速器监控.ps1 -Action Report     # 生成分析报告
+    powershell -File 网络质量与加速器监控.ps1 -Action Detect     # 探测加速器
+    powershell -File 网络质量与加速器监控.ps1 -Action Start      # 后台开始采样
+    powershell -File 网络质量与加速器监控.ps1 -Action Stop       # 停止并存档报告
+    powershell -File 网络质量与加速器监控.ps1 -Action Ensure     # 巡检：没在跑就拉起（给计划任务用）
 
   ── 输出到哪 ──
     网络监控.csv      每轮一行的原始数据（首次运行自动建，旧文件按列名自动迁移）
@@ -125,6 +126,12 @@ if ([string]::IsNullOrWhiteSpace($MyPath)) { $MyPath = $Invocation.MyCommand.Pat
 # 开机自启只写 HKCU 下一个 Run 项：不碰计划任务、不需要管理员、删掉那一条就彻底失效。
 $RunKeyPath   = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'
 $RunValueName = 'CampusNetMonitor'
+
+# ── 程序标识（状态页 / 报告 / 菜单统一用这几个常量，改版本只改这一处）──
+$AppName    = '网络质量与加速器监控'
+$AppVersion = 'v12.4'
+$AppAuthor  = '冬月 & DSH'
+$AppNameEn  = 'Net Quality & Accelerator Monitor'
 
 $Utf8NoBom = New-Object System.Text.UTF8Encoding($false)
 $Utf8Bom   = New-Object System.Text.UTF8Encoding($true)
@@ -3143,6 +3150,7 @@ function Show-Status {
     $gw       = Resolve-Gateway
 
     Write-Host ""
+  Write-C ('  {0}  {1}    作者：{2}' -f $AppName, $AppVersion, $AppAuthor) 'DarkGray'
     Write-C "── 当前状态 ──" 'Cyan'
 
     if ($procId) {
@@ -3411,6 +3419,8 @@ function Show-Report {
 
     Write-Host ""
     Write-C "================= 网络质量报告 =================" 'Cyan'
+  Write-C ('  {0}  {1}    作者：{2}' -f $AppName, $AppVersion, $AppAuthor) 'DarkGray'
+  Write-C ('  {0}' -f $AppNameEn) 'DarkGray'
     Write-C ("  采样 {0} 轮      异常 {1} 轮      正常率 {2:P0}" -f $total, $bad.Count, $okRate) 'White'
     if ($recalced -gt 0) {
         Write-C ("  其中 {0} 轮的判定已按当前规则重算（CSV 里的原始记录没改，只是这份报告按新尺子看）" -f $recalced) 'DarkGray'

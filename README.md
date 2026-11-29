@@ -1,4 +1,6 @@
-# 网络与加速器监控
+# 网络质量与加速器监控
+
+**Net Quality & Accelerator Monitor**
 
 一个 Windows 上的 PowerShell 脚本：**长时间连续记录你的网络质量，并告诉你卡在哪一跳、当时在用哪家加速器、走的哪个节点。**
 
@@ -29,7 +31,7 @@
 **环境**：Windows 10 / 11，PowerShell 5.1（系统自带，不需要装 PowerShell 7）。
 
 1. 把整个文件夹放到任意位置（不要放在需要管理员权限才能写的目录，比如 `C:\Program Files`）
-2. 双击 **`校园网监控.bat`**
+2. 双击 **`网络质量与加速器监控.bat`**
 3. 菜单里按 `1` 开始监控 —— 它会在后台跑，**关掉这个窗口也继续跑**
 4. 打几局游戏，或者挂着几个小时，回来按 `4` 看报告
 
@@ -49,11 +51,11 @@
 命令行也行：
 
 ```powershell
-powershell -File 校园网监控.ps1 -Action Status    # 看此刻状态
-powershell -File 校园网监控.ps1 -Action Report    # 生成分析报告
-powershell -File 校园网监控.ps1 -Action Detect    # 探测加速器
-powershell -File 校园网监控.ps1 -Action Start     # 后台开始采样
-powershell -File 校园网监控.ps1 -Action Stop      # 停止并存档报告
+powershell -File 网络质量与加速器监控.ps1 -Action Status    # 看此刻状态
+powershell -File 网络质量与加速器监控.ps1 -Action Report    # 生成分析报告
+powershell -File 网络质量与加速器监控.ps1 -Action Detect    # 探测加速器
+powershell -File 网络质量与加速器监控.ps1 -Action Start     # 后台开始采样
+powershell -File 网络质量与加速器监控.ps1 -Action Stop      # 停止并存档报告
 ```
 
 ---
@@ -179,8 +181,8 @@ powershell -File 校园网监控.ps1 -Action Stop      # 停止并存档报告
 ## 目录结构
 
 ```
-校园网监控.ps1        主脚本（约 4,200 行）
-校园网监控.bat        菜单入口（双击这个）
+网络质量与加速器监控.ps1        主脚本（约 4,200 行）
+网络质量与加速器监控.bat        菜单入口（双击这个）
 采集加速器日志.ps1    辅助：把某家加速器的日志捞出来，方便写新的适配器
 采集加速器日志.bat    同上，双击版
 加速器适配\           16 家加速器的日志读取规则（.ini）
