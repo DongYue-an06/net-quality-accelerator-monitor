@@ -580,20 +580,20 @@ $AccelTitleDeny   = '(?i)^(msedge|chrome|firefox|iexplore|opera|brave|vivaldi|36
 $AccelProcHints = '加速|网游|accelerator|gameboost|game booster|vpn|tunnel|proxy|clash|v2ray|wireguard|openvpn|leigod|雷神|奇游|qiyou|biubiu|etalien|alien|bmoptimizer|networkdaemon|guguai|古怪|xunyou|迅游|uu_|uu\.exe|netease|网易|heybox|小黑盒|xlacc|迅雷|glacc|给梨|ybb|游帮帮|xianniu|鲜牛|akplatform|ttvoice|ccspeed|ccjs|tmplatform|xaoyao'
 
 # ── 「疑似 VPN 进程」专用名单（v11.2）──
-# 老板要求：识别范围不能只限游戏加速器。游戏加速器名单（$AccelProcHints）里虽然也带 vpn/clash/v2ray 这几个词，
+# 冬月要求：识别范围不能只限游戏加速器。游戏加速器名单（$AccelProcHints）里虽然也带 vpn/clash/v2ray 这几个词，
 # 但那只是为了「别漏」；真按厂商区分，VPN 用的是另一批东西：Wintun 隧道、socks 入站、订阅链接，
 # 而且很多 VPN 客户端名字里一个「加速」都没有（Tailscale / WireGuard / FortiClient），不进这份名单就永远看不见。
 $VpnProcHints = '(?i)(openvpn|wireguard|wg\.exe|wintun|tap-windows|softether|tailscale|zerotier|netbird|cloudflare.?warp|warp-svc|1\.1\.1\.1|clash|mihomo|v2ray|xray|sing-box|nekoray|hiddify|qv2ray|shadowsocks|ss-local|trojan|anyconnect|openconnect|forticlient|globalprotect|forti?vpn|nordvpn|expressvpn|surfshark|protonvpn|windscribe|astrill|purevpn|ipvanish|hide\.me|tunnelbear|hotspot.?shield|ivacy|mullvad|letsvpn|astrillvpn|psiphon|latern|\bvpn\w*)'
 # VPN 的路径词（比加速器那套多几个技术型关键词）
 $VpnPathTokens = '(?i)(openvpn|wireguard|wintun|softether|tailscale|zerotier|clash|mihomo|v2ray|xray|sing-?box|nekoray|hiddify|shadowsocks|trojan|anyconnect|openconnect|forticlient|globalprotect|vpn)'
 # 只出现在 VPN / 代理类产品里的词。用来把「VPN 隧道」和「游戏加速器隧道」分开（v11.3）：
-# 两者都建网卡、都改路由，但结论里说成「加速中」会让老板以为有游戏加速器在给他提速。
+# 两者都建网卡、都改路由，但结论里说成「加速中」会让冬月以为有游戏加速器在给他提速。
 $VpnTunnelHints = '(?i)(zerotier|tailscale|wireguard|openvpn|softether|netbird|clash|mihomo|v2ray|xray|sing-?box|shadowsocks|trojan|anyconnect|openconnect|forticlient|globalprotect|pptp|l2tp|sstp|warp)'
 # 「加速器 + VPN」合起来的路径词：模块路径归属判据要用（E5）
 $AccelOrVpnPathTokens = '(?i)(jsq|jiasu|jiasuqi|accel|accelerat|booster|speedup|speed ?up|vpn|qihang|openvpn|wireguard|wintun|softether|tailscale|zerotier|clash|mihomo|v2ray|xray|sing-?box|nekoray|hiddify|shadowsocks|trojan|anyconnect|openconnect|forticlient|globalprotect)'
 
 # ── 「疑似加速器进程」的多信号取证（v10.9）──
-# 光靠名字认不出没登记过的厂商（老板 2026-11-29 问的就是这个），所以再加几组
+# 光靠名字认不出没登记过的厂商（冬月 2026-11-29 问的就是这个），所以再加几组
 # 跟厂牌无关的证据。下面这份是「公共零件」的模块名（全小写），不是厂商名：
 # 跑加速要么改路由、要么挂 WFP 过滤、要么做本地 socks/LSP 重定向，
 # 每一路都要用某个通用 SDK，新厂商换壳多半还在用同一批零件。
@@ -1087,7 +1087,7 @@ function Get-AccelProcess {
 
         if (-not $strong -and $weakCnt -lt 2) { continue }
 
-        # 类型：游戏加速器 / VPN / 两者都像。老板 2026-11-29 要求识别范围不能只限游戏加速器。
+        # 类型：游戏加速器 / VPN / 两者都像。冬月 2026-11-29 要求识别范围不能只限游戏加速器。
         $kindType = '加速器'
         if ($isVpn -and -not $isAccel) { $kindType = 'VPN' }
         elseif ($isVpn -and $isAccel)  { $kindType = '加速器+VPN' }
@@ -1117,7 +1117,7 @@ function Get-AccelProcess {
     # 按 exe 路径归并：Electron / Chromium 一家会起 5-8 个同名进程，它们的 exe 路径完全一样。
     # 这里以前写的是 `Sort-Object -Property Path -Unique`，会把同路径的其它实例全丢掉，
     # 而丢掉哪一个是不确定的 —— 迅雷 6 个 xlacc.exe 里只有 1 个有窗口，结果经常留下一个
-    # 没窗口的 helper，界面上明明开着却显示「无界面」。老板 2026-11-27 报的就是这个。
+    # 没窗口的 helper，界面上明明开着却显示「无界面」。冬月 2026-11-27 报的就是这个。
     # 现在的规则：同一路径的所有实例里，只要有一个带窗口就算「已打开（有窗口）」，并记下实例数。
     # 依据取并集，别让没窗口的实例把证据丢了。
     $merged = New-Object System.Collections.ArrayList
@@ -1330,7 +1330,7 @@ function Get-AccelDiscoveredLog {
     }
 
     # 已经有适配器的进程不进这张表 —— 这一节的标题就是「还缺适配器」，
-    # 把已经能被正常读日志的家列在这里只会让人以为适配坏了（2026-11-29 老板问「为什么只有 CC 和 TM」）。
+    # 把已经能被正常读日志的家列在这里只会让人以为适配坏了（2026-11-29 冬月问「为什么只有 CC 和 TM」）。
     $adapted = @{}
     foreach ($ad0 in @(Get-AccelAdapterList)) {
         foreach ($q0 in @(([string]$ad0.process) -split '\|')) {
@@ -1390,7 +1390,7 @@ function Get-AccelDiscoveredLog {
 # ---------------------------------------------------------------------------
 # 日志路径「自动发现」+ 学习缓存（v11.9）
 #
-# 背景：2026-11-29 老板提的 —— 适配器里的日志路径原来写死成本机绝对路径
+# 背景：2026-11-29 冬月提的 —— 适配器里的日志路径原来写死成本机绝对路径
 #   例：logpath=%ProgramFiles%\某加速器\logs\yyy.log
 # 换台电脑就不通用，开源出去更没人能用。实测那台机器上 16 个适配器：
 #   只要知道「进程 exe 名」和「日志文件名」，从 exe 所在目录往下找就能找全，
@@ -2364,7 +2364,7 @@ function Get-AccelRoster {
     <#  逐家列出「此刻在场的加速器」，一家一行，互不覆盖（v11.4）。
 
         以前只有一个总状态：多家同时开着时，后判出来的会把前面的盖掉 ——
-        2026-11-29 老板同时开 CC / TM / 古怪 / UU 四家 + ZeroTier，
+        2026-11-29 冬月同时开 CC / TM / 古怪 / UU 四家 + ZeroTier，
         脚本只显示了 ZeroTier 那一条，其余四家一个都没露头。
 
         这里不做全局推断，只逐家回答两件事：它的进程在不在、它自己的日志说什么。
@@ -2545,7 +2545,7 @@ function Show-AccelProbe {
         $layer2 = '日志适配层没认出厂商'
     }
     # ── 多家同时加速时，「结论」只写一家会让人以为另一家没被认出来 ──
-    # 2026-11-29 老板同时点了古怪 + UU：下面那张逐家表两家都在，
+    # 2026-11-29 冬月同时点了古怪 + UU：下面那张逐家表两家都在，
     # 可「结论」还写着「加速中·古怪…」，看着就像 UU 没被识别。结论要按家列全。
     $roster = @(Get-AccelRoster)
     $accOn  = @($roster | Where-Object { [string]$_.State -eq '加速中' })
@@ -2727,7 +2727,7 @@ function Show-AccelProbe {
                 -Align  @('Left', 'Right', 'Left', 'Right', 'Left') -Rows $rows
     Write-C '      提示：接口类型 71=无线 6=有线 131=隧道 23=PPP 53=厂商虚拟' 'DarkGray'
 
-    # 逐家列出在场的加速器（v11.4）：老板实测同时开 4 家 + VPN 时，以前只显示一家。
+    # 逐家列出在场的加速器（v11.4）：冬月实测同时开 4 家 + VPN 时，以前只显示一家。
     $roster = @(Get-AccelRoster)
     $vpnRows = @()
     foreach ($pp in @($procs | Where-Object { [string]$_.Type -eq 'VPN' })) {
