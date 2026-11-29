@@ -1308,6 +1308,105 @@ function Get-AccelDiscoveredLog {
     $script:DiscoveredLogs = @($acc)
     return @($script:DiscoveredLogs)
 }
+# ---------------------------------------------------------------------------
+# 日志路径「自动发现」+ 学习缓存（v11.9）
+#
+# 背景：2026-11-29 老板提的 —— 适配器里的日志路径原来写死成本机绝对路径
+#   例：logpath=%ProgramFiles%\某加速器\logs\yyy.log
+# 换台电脑就不通用，开源出去更没人能用。实测那台机器上 16 个适配器：
+#   只要知道「进程 exe 名」和「日志文件名」，从 exe 所在目录往下找就能找全，
+#   16 家跑完总共 399 ms、每家 1~3 个候选，取 LastWriteTime 最新的那个就对上。
+# 所以改成：官方 .ini 只写 logname（日志文件名/通配符），路径运行时自动发现；
+#   发现成功就写进 加速器适配\_路径缓存.txt（不进 git），下次直接用，零开销。
+# logpath 仍保留支持 —— 它是「人工覆盖项」，只在极特殊情况下才需要写。
+# ---------------------------------------------------------------------------
+
+function Get-AccelLogPathCache {
+    <#  读 加速器适配\_路径缓存.txt → 哈希表（键 = 厂商名|日志名，值 = 绝对路径）。
+        文件不存在 / 读不动就返回空表，绝不抛。 #>
+    if ($null -ne $script:AccelLogPathCache) { return $script:AccelLogPathCache }
+
+    $map = @{}
+    $cf = Join-Path $AccelAdapterDir '_路径缓存.txt'
+    if (Test-Path -LiteralPath $cf) {
+        try {
+            foreach ($line in [IO.File]::ReadAllLines($cf)) {
+                if ([string]::IsNullOrWhiteSpace($line)) { continue }
+                $cols = $line -split "`t"
+                if ($cols.Count -lt 3) { continue }
+                $map[($cols[0].Trim() + '|' + $cols[1].Trim())] = $cols[2].Trim()
+            }
+        } catch { $map = @{} }
+    }
+    $script:AccelLogPathCache = $map
+    return $map
+}
+
+function Save-AccelLogPathCache {
+    <#  记住「这家 + 这个日志名 → 这条路径」。写失败不影响主流程。 #>
+    param([string]$Vendor, [string]$Name, [string]$Path)
+    if ([string]::IsNullOrWhiteSpace($Vendor) -or [string]::IsNullOrWhiteSpace($Name) -or [string]::IsNullOrWhiteSpace($Path)) { return }
+    $map = Get-AccelLogPathCache
+    $ckey = $Vendor + '|' + $Name
+    if ($map.ContainsKey($ckey) -and ([string]$map[$ckey]) -eq $Path) { return }   # 没变就不重写文件
+    $map[$ckey] = $Path
+    $script:AccelLogPathCache = $map
+    try {
+        $lines = New-Object System.Collections.Generic.List[string]
+        $lines.Add('# 加速器日志路径缓存（自动生成，不进 git）—— 删掉不影响功能，只是下次要重新找一遍')
+        $lines.Add('# 格式：厂商<TAB>日志名<TAB>绝对路径<TAB>记录时间')
+        $now = (Get-Date).ToString('yyyy-MM-dd HH:mm')
+        foreach ($kk in ($map.Keys | Sort-Object)) {
+            $parts = $kk.Split('|')
+            $lines.Add(('{0}{1}{2}{1}{3}{1}{4}' -f $parts[0], "`t", $parts[1], [string]$map[$kk], $now))
+        }
+        [IO.File]::WriteAllLines((Join-Path $AccelAdapterDir '_路径缓存.txt'), $lines, (New-Object Text.UTF8Encoding($false)))
+    } catch { $null = $_ }
+}
+
+function Find-AccelLogAuto {
+    <#  只给「进程 exe 路径」和「日志文件名」，返回找到的日志绝对路径；找不到返回 ''。
+        -ExePath 供测试用（不传就按 ini 的 process 名问系统）。
+        范围：exe 目录往下 6 层；exe 若在 bin/program/x64 这类子目录里再补一层安装根。
+        多个候选取 LastWriteTime 最新。 #>
+    param($Adapter, [string]$LogName, [string]$ExePath = '')
+
+    if ([string]::IsNullOrWhiteSpace($LogName)) { return '' }
+
+    $exes = New-Object System.Collections.Generic.List[string]
+    if (-not [string]::IsNullOrWhiteSpace($ExePath)) { $exes.Add($ExePath) }
+    else {
+        foreach ($pn in (@([string]$Adapter.process) -split '\|')) {
+            $nm = [System.IO.Path]::GetFileNameWithoutExtension($pn.Trim())
+            if ([string]::IsNullOrWhiteSpace($nm)) { continue }
+            foreach ($pr in @(Get-Process -Name $nm -ErrorAction SilentlyContinue)) {
+                try { if ($pr.Path) { $exes.Add([string]$pr.Path) } } catch { $null = $_ }
+            }
+        }
+    }
+    if ($exes.Count -eq 0) { return '' }
+
+    foreach ($exe in $exes) {
+        if (-not (Test-Path -LiteralPath $exe)) { continue }
+        $edir = [System.IO.Path]::GetDirectoryName($exe)
+        if ([string]::IsNullOrWhiteSpace($edir)) { continue }
+
+        $roots = New-Object System.Collections.Generic.List[string]
+        $roots.Add($edir)
+        if ([System.IO.Path]::GetFileName($edir) -match '(?i)^(bin|program|programs|x64|x86|app|dist|client|core|sdk|resources|launcher)$') {
+            $up = [System.IO.Path]::GetDirectoryName($edir)
+            if ($up -and (Test-Path -LiteralPath $up)) { $roots.Add($up) }
+        }
+
+        foreach ($base in $roots) {
+            if (-not (Test-Path -LiteralPath $base)) { continue }
+            $hit = @(Get-ChildItem -LiteralPath $base -Filter $LogName -File -Recurse -Depth 6 -ErrorAction SilentlyContinue |
+                     Sort-Object -Property LastWriteTime -Descending) | Select-Object -First 1
+            if ($hit) { return [string]$hit.FullName }
+        }
+    }
+    return ''
+}
 function Resolve-AccelLogPath {
     <#  给一个适配器找它的日志文件：先看 ini 里写死的候选路径，再从进程 exe 附近找。 #>
     param($Adapter, [int]$Which = 1)
@@ -1338,32 +1437,28 @@ function Resolve-AccelLogPath {
         }
     }
 
-    # 2) 进程正在跑就从它的 exe 目录（及上一层）往下找日志文件名，只挖 3 层，别把磁盘扫穿
-    #    但 ini 里一条日志规则都没写（纯 whenproc 型）时必须直接返回空：
-    #    否则 $logName 退化成 '*.log'，从「exe 目录的上一层」开始递归 —— 而 D:\app\jsqcs 是十几家共用的目录，
-    #    2026-11-29 实测就是这么把 TM 的 tm_*.log 认成了「逍遥加速器」的日志；
-    #    更早还让 DeepSeek Harness 自己继承了 CC 的 NetworkMode.log。没声明日志，就不该替它猜日志。
-    if (-not $rawName -and -not $rawPath) { return '' }
-    $logName = if ($rawName) { [string]$rawName } else { '*.log' }
-    if ($Adapter.process) {
-        foreach ($pn in (@([string]$Adapter.process) -split '\|')) {
-            $nm = [System.IO.Path]::GetFileNameWithoutExtension($pn.Trim())
-            if ([string]::IsNullOrWhiteSpace($nm)) { continue }
-            $proc = @(Get-Process -Name $nm -ErrorAction SilentlyContinue) | Select-Object -First 1
-            if (-not $proc) { continue }
-            $exePath = ''
-            try { $exePath = [string]$proc.Path } catch { $exePath = '' }
-            if ([string]::IsNullOrWhiteSpace($exePath)) { continue }
-            $dir  = [System.IO.Path]::GetDirectoryName($exePath)
-            $root = [System.IO.Path]::GetDirectoryName($dir)
-            foreach ($base in @($dir, $root)) {
-                if ([string]::IsNullOrWhiteSpace($base) -or -not (Test-Path $base)) { continue }
-                $hit = @(Get-ChildItem -Path $base -Filter $logName -File -Recurse -Depth 3 -ErrorAction SilentlyContinue |
-                         Sort-Object -Property LastWriteTime -Descending) | Select-Object -First 1
-                if ($hit) { return $hit.FullName }
-            }
-        }
+    # 没声明日志文件名（纯 whenproc 型）就直接返回空 —— 绝不能退化成 '*.log' 去瞎猜：
+    # 2026-11-29 实测就是这么把别家的日志认成「逍遥加速器」的，还让 DSH 自己继承了 CC 的日志。
+    if ([string]::IsNullOrWhiteSpace($rawName)) { return '' }
+    $logName = [string]$rawName
+    $vendorName = [string]$Adapter.name
+
+    # 2) 学过的路径（加速器适配\_路径缓存.txt）—— 文件还在就直接用，零开销
+    $pathCache = Get-AccelLogPathCache
+    $cacheK = $vendorName + '|' + $logName
+    if ($pathCache.ContainsKey($cacheK)) {
+        $cachedPath = [string]$pathCache[$cacheK]
+        if ($cachedPath -and (Test-Path -LiteralPath $cachedPath)) { return $cachedPath }
     }
+
+    # 3) 自动发现：从进程 exe 所在目录往下找日志文件名。
+    #    v11.9 起这是**主路径**：官方 .ini 里不再写死绝对路径，换台电脑也能直接用。
+    $autoPath = Find-AccelLogAuto -Adapter $Adapter -LogName $logName
+    if ($autoPath) {
+        Save-AccelLogPathCache -Vendor $vendorName -Name $logName -Path $autoPath
+        return $autoPath
+    }
+
     return ''
 }
 
