@@ -1,0 +1,55 @@
+name: 功能建议 / Feature request
+description: 想让脚本多做点什么，或者某处表现可以更合理。
+title: "[Feature] "
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        先说清楚**要解决什么问题**，再说想让它怎么表现。
+        只描述实现方式的建议（比如「换成 TCP 探测」），通常会被反问「这能解决什么」——因为项目有条硬规矩：
+
+        > 数据以准确反映实际情况为主。宁可显示「测不到 / 无法探测」，也不许为了数字好看换成绕隧道也能通的测法。
+
+        （这条是血换来的：路由模式下 ICMP 被隧道吞掉会显示「无法探测」，换 TCP 以后数字好看了，但其实是隧道里的代理在代答。）
+  - type: textarea
+    id: problem
+    attributes:
+      label: 你想解决什么问题 / Problem
+      placeholder: 宿舍晚上打游戏卡，但报告里看不出是本地无线还是学校出口，因为……
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: 希望它怎么表现 / Expected behaviour
+      description: 界面上多一行？报告里多一张表？CSV 多一列？尽量具体。
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: 你考虑过的其它办法（可选）/ Alternatives considered
+    validations:
+      required: false
+  - type: dropdown
+    id: scope
+    attributes:
+      label: 影响范围（你认为的）/ Scope
+      options:
+        - 只影响我一家加速器 / one vendor only
+        - 影响所有加速器 / all vendors
+        - 只影响报告排版 / report layout only
+        - 不影响脚本，只是文档 / docs only
+        - 不确定 / not sure
+    validations:
+      required: false
+  - type: checkboxes
+    id: contribute
+    attributes:
+      label: 你愿意自己动手吗 / Willing to contribute
+      options:
+        - label: 愿意提 PR（请先看 AGENTS.md 与 DEVELOPMENT.md）
+          required: false
+        - label: 愿意按「加速器适配指南.md」帮忙测一家新加速器
+          required: false

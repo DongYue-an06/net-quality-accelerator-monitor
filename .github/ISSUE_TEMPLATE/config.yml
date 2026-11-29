@@ -1,0 +1,11 @@
+blank_issues_enabled: false
+contact_links:
+  - name: 使用问题 / 怎么用、某个词什么意思
+    url: https://github.com/DongYue-an06/net-quality-accelerator-monitor/blob/main/README.md
+    about: README 有快速开始、截图、判定词表、已知限制与常见问题；解压后的压缩包里还有一份「请双击…使用.txt」。
+  - name: 想加一家新加速器 / Add a new accelerator
+    url: https://github.com/DongYue-an06/net-quality-accelerator-monitor/blob/main/%E5%8A%A0%E9%80%9F%E5%99%A8%E9%80%82%E9%85%8D%E6%8C%87%E5%8D%97.md
+    about: 十节指南：先判断它靠什么接管流量 → 采样 → 找日志七条路 → 写 ini → 两向验证 → 16 家经验速查表。
+  - name: 想知道代码为什么这么写 / Design rationale
+    url: https://github.com/DongYue-an06/net-quality-accelerator-monitor/blob/main/DEVELOPMENT.md
+    about: 架构、每轮生命周期、判定规则全表、性能账本、12 条设计取舍、常见改动 SOP。

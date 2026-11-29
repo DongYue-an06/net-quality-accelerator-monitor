@@ -1,0 +1,54 @@
+name: PowerShell checks
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+    branches: [ main ]
+  workflow_dispatch:
+
+jobs:
+  parse-and-lint:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Syntax parse must be clean
+        shell: pwsh
+        run: |
+          $errs = $null
+          [void][System.Management.Automation.Language.Parser]::ParseFile(
+            (Resolve-Path './网络质量与加速器监控.ps1').Path, [ref]$null, [ref]$errs)
+          if (@($errs).Count -gt 0) {
+            @($errs) | ForEach-Object { throw ("{0} (line {1}): {2}" -f $_.ErrorId, $_.Extent.StartLineNumber, $_.Message) }
+          }
+          'syntax: 0 errors'
+
+      - name: Encoding and line endings
+        shell: pwsh
+        run: |
+          $bad = @()
+          $ps1 = './网络质量与加速器监控.ps1'
+          $b = [IO.File]::ReadAllBytes($ps1)
+          if (-not ($b[0] -eq 0xEF -and $b[1] -eq 0xBB -and $b[2] -eq 0xBF)) { $bad += 'ps1 缺 UTF-8 BOM' }
+          foreach ($f in @($ps1, './网络质量与加速器监控.bat', './README.md')) {
+            $t = [IO.File]::ReadAllText($f, [Text.UTF8Encoding]::new($false))
+            if ($t -match '(?<!\r)\n') { $bad += "$f 含裸 LF（应为 CRLF）" }
+            foreach ($c in 12, 0, 8) { if ($t.Contains([char]$c)) { $bad += "$f 含控制字符 0x{0:X2}" -f $c } }
+          }
+          if ($bad.Count -gt 0) { $bad | ForEach-Object { Write-Error $_ }; throw 'encoding check failed' }
+          'encoding: OK'
+
+      - name: PSScriptAnalyzer (informational)
+        continue-on-error: true
+        shell: pwsh
+        run: |
+          Install-Module PSScriptAnalyzer -Force -Scope CurrentUser -SkipPublisherCheck
+          $r = @(Invoke-ScriptAnalyzer -Path './网络质量与加速器监控.ps1')
+          "rule findings: $($r.Count)"
+          $r | Group-Object RuleName | Sort-Object Count -Descending |
+            Select-Object Count, Name | Format-Table -AutoSize | Out-String | Write-Host
+          ''
+          '本项目基线是 11 条（4 + 5 + 2），见 AGENTS.md 第 6 节。'
+          '分析器版本不同，计数会有差异，所以这一步不失败构建——但请对照基线自查。'
