@@ -50,7 +50,7 @@
 
 **下载**：<https://github.com/DongYue-an06/net-quality-accelerator-monitor>
 
-- **只想用**：从 [最新版](https://github.com/DongYue-an06/net-quality-accelerator-monitor/releases/latest) 的 Assets 里下载 `net-quality-accelerator-monitor-v12.8.1.zip`，解压到单独一个文件夹就能跑
+- **只想用**：从 [最新版](https://github.com/DongYue-an06/net-quality-accelerator-monitor/releases/latest) 的 Assets 里下载 `net-quality-accelerator-monitor-v12.8.1.zip`，解压到单独一个文件夹就能跑。下载链接失效或遇到问题，请 [提 issue](https://github.com/DongYue-an06/net-quality-accelerator-monitor/issues)
 - **想改 / 想加第 17 家加速器**：`git clone https://github.com/DongYue-an06/net-quality-accelerator-monitor.git`，然后看 [AGENTS.md](AGENTS.md) 与 [加速器适配指南.md](加速器适配指南.md)
 
 **环境**：Windows 10 / 11，PowerShell 5.1（系统自带，不需要装 PowerShell 7）。

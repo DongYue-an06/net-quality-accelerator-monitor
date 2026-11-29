@@ -50,7 +50,7 @@ That is exactly what this script records.
 
 **Download**: <https://github.com/DongYue-an06/net-quality-accelerator-monitor>
 
-- **Just want to use it**: download `net-quality-accelerator-monitor-v12.8.1.zip` from the Assets section of [the latest release](https://github.com/DongYue-an06/net-quality-accelerator-monitor/releases/latest), unzip it into its own folder, done
+- **Just want to use it**: download `net-quality-accelerator-monitor-v12.8.1.zip` from the Assets section of [the latest release](https://github.com/DongYue-an06/net-quality-accelerator-monitor/releases/latest), unzip it into its own folder, done. If the download link is broken or something looks wrong, please [open an issue](https://github.com/DongYue-an06/net-quality-accelerator-monitor/issues)
 - **Want to modify it / add a 17th accelerator**: `git clone https://github.com/DongYue-an06/net-quality-accelerator-monitor.git`, then read [AGENTS.md](AGENTS.en.md) and [加速器适配指南.md](加速器适配指南.en.md)
 
 **Requirements**: Windows 10 / 11, PowerShell 5.1 (built in — PowerShell 7 not needed).
