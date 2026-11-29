@@ -137,7 +137,7 @@ $RunValueName = 'CampusNetMonitor'
 
 # ── 程序标识（状态页 / 报告 / 菜单统一用这几个常量，改版本只改这一处）──
 $AppName    = '网络质量与加速器监控'
-$AppVersion = 'v12.8'
+$AppVersion = 'v12.9'
 $AppAuthor  = '冬月 & DSH'
 
 $Utf8NoBom = New-Object System.Text.UTF8Encoding($false)
@@ -2954,8 +2954,14 @@ function Get-AutostartCommand {
     # 和「手动开」用同一个解释器：手动走 pwsh.exe（找不到才退 powershell.exe）。
     # 2026-11-29 实测：开机自启走的是 powershell 5.1，14:59:01 起了一轮就无声死掉
     # （无托管异常、无 WER、无退出码），而手动用 pwsh 7 一直稳 —— 先统一引擎，少一个变量。
+    # 2026-11-30 实测：写裸 'pwsh.exe' 时，开机自启那次没留下任何痕迹（无进程、无日志、事件日志也干净）
+    # —— 登录瞬间 PATH 未必已经铺好，所以这里一律解析成【绝对路径】再写进注册表。
     $exe = 'pwsh.exe'
-    if (-not (Get-Command pwsh.exe -ErrorAction SilentlyContinue)) {
+    $cand = Get-Command pwsh.exe -ErrorAction SilentlyContinue
+    if ($cand -and $cand.Source -and (Test-Path -LiteralPath $cand.Source)) {
+        $exe = $cand.Source
+    }
+    else {
         $exe = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
         if (-not (Test-Path $exe)) { $exe = 'powershell.exe' }
     }
