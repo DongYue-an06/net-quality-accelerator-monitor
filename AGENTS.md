@@ -1,5 +1,7 @@
 # AGENTS.md —— 给 AI 智能体的项目说明书
 
+> 中文 | [English](AGENTS.en.md)
+>
 > 这份文件写给**要改这个项目、或者要帮用户排查问题的 AI 智能体**（DSH / Claude / Codex / Cursor 等）。
 > 人类读者请看 [README.md](README.md) 或 [README.en.md](README.en.md)；想搞懂「为什么这么写」看 [DEVELOPMENT.md](DEVELOPMENT.md)。
 >
@@ -156,6 +158,7 @@ Import-Module "$env:USERPROFILE\.vscode\extensions\ms-vscode.powershell-*\module
 | 锚点只覆盖行首 | 替换后下一行的尾巴被甩到上一行 | 锚点必须覆盖**整行**（连同行尾换行） |
 | 变量大小写 | `$N`（换行）被 `$n`（计数）覆盖，换行写成字面 `1`，两行粘连 | 变量名要有区分度，别用单字母 |
 | 双引号里的 `$` | 打补丁时 `$PID` / `$PSVersionTable...` 在**生成补丁那一刻**就被展开写进代码 | 生成代码用单引号 here-string |
+| 双引号里的反引号吞字符 | 拼接中文文本时 `` `f ``/`` `0 ``/`` `b `` 会被当转义：`f`→换页(0x0C)、`0`→NUL、`b`→退格 —— 文件里表现为「**for** 写成 FF+or」「**0x**80070002 变成 NUL+x…」「.**bat** 变成 BS+at」 | 写中文文本一律用**单引号**字符串 / single-quoted here-string；写盘后扫一遍 `[char]12,0,8` |
 | `-f` 里塞 `if` | `-f (if(...){...})` 语法错 | 用 `$(if(){}else{})` |
 | `Write-Host` 抓不到 | `& script.ps1 ... | Out-String` 抓不到输出（在 information stream） | 用 `*>&1` 重定向 |
 | 用 `git show | -join` 取旧版 | 拼行后语法结构被破坏，量出来的性能是假的 | `cmd /c "git show ... > 文件"` |
@@ -195,3 +198,6 @@ Import-Module "$env:USERPROFILE\.vscode\extensions\ms-vscode.powershell-*\module
 ## 11. 许可
 
 MIT。改完愿意回馈就提 PR；不愿意也没关系，拿走随便用。
+
+**作者**：冬月（Dongyue）—— 需求、设计取舍、逐项验收；DSH（DeepSeek Harness）—— 作者的 AI 开发助手（智能体），在作者指导下参与编码、测试与文档整理。
+**免责声明**：见 [README.md](README.md) 的「免责声明」一节（只读不注入、数据只留本机、按 MIT 原样提供）。

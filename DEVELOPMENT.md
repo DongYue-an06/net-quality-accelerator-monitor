@@ -1,5 +1,7 @@
 # 开发文档 —— 网络质量与加速器监控
 
+> 中文 | [English](DEVELOPMENT.en.md)
+>
 > 这份文档讲**为什么这么写**和**改的时候该动哪儿**。
 > 只想跑起来看 [README.md](README.md)；让 AI 智能体改代码看 [AGENTS.md](AGENTS.md)（那份是硬规矩清单，这份是设计说明书）。
 > 版本历史看 [CHANGELOG.md](CHANGELOG.md)；每一次改动的来龙去脉看 [项目记录.md](项目记录.md)。
@@ -336,3 +338,7 @@ label     = 加速中 · 厂商 · transport · 厂商模式号
 ---
 
 MIT License · 作者：冬月 & DSH
+
+> **冬月**（Dongyue）—— 作者：需求、设计取舍、逐项验收。
+> **DSH**（DeepSeek Harness）—— 作者的 AI 开发助手（智能体），在作者指导下参与编码、测试与文档整理。
+> 免责声明见 [README.md](README.md) 的「免责声明」一节。

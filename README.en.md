@@ -207,23 +207,35 @@ No. Apart from node geolocation, which queries the public `ip-api.com` (IP only,
 采集加速器日志.bat              same, double-clickable
 加速器适配\                     log rules for 16 accelerators (.ini)
 README.md / README.en.md        Chinese / English docs
-AGENTS.md                       guide for AI agents (hard rules, conventions, pitfalls)
-DEVELOPMENT.md                  developer docs (architecture, verdict rules, performance, trade-offs)
-CHANGELOG.md                    version history
+AGENTS.md / AGENTS.en.md        guide for AI agents (hard rules, conventions, pitfalls)
+DEVELOPMENT.md / .en.md         developer docs (architecture, verdict rules, performance, trade-offs)
+CHANGELOG.md / CHANGELOG.en.md  version history
 LICENSE                         MIT
-项目记录.md                     development ledger: why each version changed, how it was verified
-加速器适配指南.md               acceptance procedure for new adapters
+项目记录.md / 项目记录.en.md    development ledger: why each version changed, how it was verified
+加速器适配指南.md / .en.md      acceptance procedure for new adapters
 ```
 
 ---
 
-## License
+## Disclaimer
+
+- **Read-only. No injection.** This tool does not inject into processes, hijack traffic, modify game files, edit `hosts`, change DNS, or install drivers. It reads only public local information: the process list, adapters and routes, the `hosts` file, and the log files that **each accelerator writes itself**.
+- **The only system change** is the optional "start with Windows" toggle (menu `[8]`, off by default). Enabling it writes one command into `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`; click it again to remove it.
+- **Your data stays local.** `网络监控.csv`, `运行日志.txt` and `历史报告\` are written next to the script and never uploaded. The single outbound request is the relay-location lookup: a **peer IP** is sent to `ip-api.com` to get a city name (cached in `加速器适配\_节点缓存.txt` for 30 days).
+- **Not affiliated with any accelerator vendor.** This project is not authorised by, endorsed by, or connected to any vendor. Log formats can change at any time; when a log can't be parsed the script shows "cannot read" / "cannot probe" instead of guessing a plausible-looking number.
+- **Provided "as is" under MIT.** Any direct or indirect consequence of using this tool is the user's own responsibility, and the author provides no warranty of any kind.
+- **Respect third-party terms.** Follow the user agreement of any accelerator or game you use. This tool provides no way to evade detection and does not encourage doing so.
 
 MIT — use it, change it, sell it, just keep the copyright notice. See [LICENSE](LICENSE).
 
 If it helps, a star is appreciated. If you hit an accelerator that is not recognised, paste the `[6]` output in an issue and an adapter can be added.
 
-## Credits
+## Author
+
+- **冬月 (Dongyue)** — author: requirements, design trade-offs and item-by-item acceptance are all his work.
+- **DSH (DeepSeek Harness)** — the author's AI development assistant (an agent) that takes part in coding, testing and documentation under his direction.
+
+> The script UI only prints "作者：冬月 & DSH"; this explanation is intentionally not shown on screen.
 
 - PowerShell / .NET
 - [PSScriptAnalyzer](https://github.com/PowerShell/PSScriptAnalyzer) — static analysis before every commit

@@ -11,14 +11,19 @@
 !/采集加速器日志.ps1
 !/采集加速器日志.bat
 
-# 文档、许可、变更历史
+# 文档、许可、变更历史（每个中文文档都有一份对应的 .en.md 英文版）
 !/项目记录.md
+!/项目记录.en.md
 !/加速器适配指南.md
+!/加速器适配指南.en.md
 !/README.md
 !/README.en.md
 !/DEVELOPMENT.md
+!/DEVELOPMENT.en.md
 !/AGENTS.md
+!/AGENTS.en.md
 !/CHANGELOG.md
+!/CHANGELOG.en.md
 !/LICENSE
 !.gitattributes
 

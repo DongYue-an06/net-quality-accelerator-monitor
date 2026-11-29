@@ -1,12 +1,20 @@
 ﻿#requires -Version 5.1
 <#
-  网络质量与加速器监控  v12.7
+  网络质量与加速器监控  v12.8
   Net Quality & Accelerator Monitor
   一键开关 · 连续记录网络质量 · 自动识别游戏加速器与 VPN · 分析报表
 
   作者：冬月 & DSH
+        （DSH = DeepSeek Harness，是协助作者开发的 AI 智能体；界面里只写署名，不展开这层说明）
   许可：MIT（见同目录 LICENSE）
   说明：下文提到的「冬月」是本项目的作者与使用者，不是某个在线服务。
+
+  ── 免责声明（全文见 README 的「免责声明」一节）──
+  只读，不注入进程、不劫持流量、不修改游戏文件、不改 hosts / DNS、不装驱动。
+  唯一的系统改动是可选的开机自启（写 HKCU 的 Run 项，再点一次即撤销）。
+  数据只写在本机脚本所在目录；唯一的外发是节点归属地查询（对端 IP → ip-api.com）。
+  与任何加速器厂商无关联；日志读不出来时显示「读不出 / 无法探测」，不猜一个好看的值。
+  按 MIT 协议「原样提供」，使用本工具产生的后果由使用者自行承担。
 
   ── 它是干什么的 ──
   网络卡的时候，单次测速通常看不出问题 —— 卡是分时段的，几秒钟就过去了。
@@ -129,7 +137,7 @@ $RunValueName = 'CampusNetMonitor'
 
 # ── 程序标识（状态页 / 报告 / 菜单统一用这几个常量，改版本只改这一处）──
 $AppName    = '网络质量与加速器监控'
-$AppVersion = 'v12.7'
+$AppVersion = 'v12.8'
 $AppAuthor  = '冬月 & DSH'
 
 $Utf8NoBom = New-Object System.Text.UTF8Encoding($false)
