@@ -1,0 +1,209 @@
+# Net Quality & Accelerator Monitor
+
+**网络质量与加速器监控** · [中文说明](README.md) | English
+
+A single PowerShell script for Windows that **continuously records your network quality over hours, then tells you which hop is failing, which accelerator was running at the time, and which node it used.**
+
+No installation. No registry writes (unless you turn on "start at boot"). No data uploaded.
+
+---
+
+## The problem it solves
+
+Your game lags at night, you open a speed-test site, everything looks fine — because **lag comes in bursts of a few seconds**, and a one-shot speed test will never catch it.
+
+And "lag" has at least three completely different causes, with opposite fixes:
+
+| Where it fails | What you see | What to do |
+|---|---|---|
+| **The last hop** (PC ↔ access point, the wireless segment) | Latency and loss spike together with the gateway | Move closer, avoid metal obstructions, ask roommates to stop downloading |
+| **The campus / building uplink** (past the router) | Only the internet side is bad; the gateway stays clean | Play off-peak, use an accelerator, switch egress (phone hotspot) |
+| **The accelerator's own tunnel** | It says "accelerating", but latency is worse than direct | Change node, change mode, change accelerator |
+
+Without continuous recording you cannot tell these apart — and **with an accelerator running it gets harder**, because whether your packets actually entered the tunnel is invisible from the accelerator's own "accelerating" badge.
+
+That is exactly what this script records.
+
+---
+
+## Quick start
+
+**Requirements**: Windows 10 / 11, PowerShell 5.1 (built in — PowerShell 7 not needed).
+
+1. Put the folder anywhere writable (not under `C:\Program Files`)
+2. Double-click **`网络质量与加速器监控.bat`**
+3. Press `1` to start monitoring — it runs in the background and **keeps running after you close the window**
+4. Play a few matches, or leave it on for hours, then press `4` for the report
+
+Menu:
+
+```
+ [1] Start monitoring   runs in background, survives closing the window
+ [2] Stop monitoring    also archives the current report
+ [3] Show status        which AP, tunnel or direct, accelerator recognised yet
+ [4] Generate report    per-hour / per-verdict / per-accelerator stats + glossary
+ [5] Set probe target   default 223.5.5.5 (AliDNS); can be a game server IP
+ [6] Detect accelerator does the script recognise your accelerator / VPN?
+ [7] Report history     browse reports auto-saved at each stop
+ [8] Start at boot      resume sampling after reboot (off by default)
+```
+
+Or from the command line:
+
+```powershell
+powershell -File 网络质量与加速器监控.ps1 -Action Status    # current state
+powershell -File 网络质量与加速器监控.ps1 -Action Report    # generate report
+powershell -File 网络质量与加速器监控.ps1 -Action Detect    # detect accelerator
+powershell -File 网络质量与加速器监控.ps1 -Action Start     # start sampling in background
+powershell -File 网络质量与加速器监控.ps1 -Action Stop      # stop and archive report
+```
+
+---
+
+## How it measures
+
+Every **20 seconds** it fires one packet at each of two targets **in the same millisecond**, twenty times per round:
+
+- **Gateway** — the access point / router you are attached to ("last hop")
+- **Public probe** — default `223.5.5.5`, representing "past the building uplink"
+
+Aligning the two in time is what lets it localise the fault:
+
+- both sides interrupted **together** → the wireless last hop
+- **only** the public side interrupted → past the router
+- both slow but no loss → queueing, not a fault
+
+Each round also records:
+
+- whether the packet went through a tunnel or direct (`Find-NetRoute`, **measured**, not guessed from "route mode")
+- which accelerator was running, its state, node and region
+
+---
+
+## Supported accelerators
+
+Built-in log rules for **16 vendors** (`加速器适配\*.ini`, one plain-text file per vendor, editable):
+
+| Vendor | Source | Fields |
+|---|---|---|
+| 给梨 (GeLi), 迅雷 (Xunlei) | log | state / mode / game / node / region |
+| 古怪 (GuGuai) | log | state / mode / game / region / node / egress IP |
+| 雷神 (LeiShen) | log | state / mode / game / node / **egress IP** |
+| 奇游 (QiYou) | log | state / mode / node / region |
+| 鲜牛 (XianNiu) | log | state / mode / game / region / node |
+| 小黑盒 (XiaoHeiHe) | log | state / game |
+| 迅游 (XunYou) | log (binary breadcrumbs) | state |
+| 游帮帮 (YouBangBang) | log | state / game |
+| AK, TM加速器, TT语音 | log | state / mode / game / region / node / server |
+| biubiu | log | state / game |
+| CC加速器 | config file | state / node / region |
+| UU | **helper process** (encrypted logs) | state |
+| 逍遥 (XiaoYao) | **helper process** (writes no log) | state |
+
+**You do not need an adapter.** Detection has three layers, and missing any layer never breaks the core function:
+
+1. **Generic signals (zero config)**: only what Windows exposes — adapter type, point-to-point prefix, route bloat, default route, WFP drivers, system proxy. Any accelerator/VPN that hijacks traffic via "virtual adapter + route injection" or "virtual adapter + per-process filter" is caught, **with no vendor knowledge**.
+2. **Log adapters (optional)**: fills in game / node / egress IP — things only the accelerator itself knows. Missing ini, missing log or unmatched rule just means fewer columns.
+3. **Fallback**: with insufficient evidence it writes "unknown", **never "not accelerating"** — recording "accelerating but unrecognised" as "not accelerating" would corrupt every comparison.
+
+**Known to be detectable only as "client running"**: 外星仔 (ETAlien) — no log, no adapter, no route change, no public SDK; genuinely traceless at OS level.
+
+**VPNs are recognised too**: ZeroTier, Tailscale, WireGuard, Clash, OpenVPN are identified by name / engine modules / tunnel adapter; the status page says "suspected VPN tunnel" instead of "accelerating", because their latency does not represent your game hop.
+
+---
+
+## Files it writes
+
+| File | Contents | Keep? |
+|---|---|---|
+| `网络监控.csv` | one row per round (21 columns); old files are **migrated by column name**, no history lost | yes — it is the raw data |
+| `运行日志.txt` | only start / stop / how it stopped | use it when the monitor "disappeared" |
+| `历史报告\` | report text auto-saved at each stop | keep for comparisons |
+| `加速器适配\*.ini` | per-vendor log rules, add or edit freely | goes with the repo |
+| `_路径缓存.txt` | auto-discovered log paths | local cache, not committed |
+
+---
+
+## Verdict glossary
+
+Exact meaning of every verdict word (thresholds are also documented in the script header):
+
+| Verdict | Meaning |
+|---|---|
+| Normal | 0% loss, jitter ≤25 ms, average ≤80 ms |
+| Minor jitter | jitter 25–60 ms with loss ≤5% |
+| Air spike | jitter >60 ms, gateway and public peaks at the same instant (last hop stalled, no loss) |
+| Air loss | both sides lost packets in the same round |
+| Air congestion | public latency >80 ms and loss ≥10%, gateway also degraded |
+| Air high latency | public latency >80 ms, gateway degraded with it |
+| Egress jitter | jitter >60 ms, gateway unaffected |
+| Egress high latency | average >80 ms, no loss |
+| Egress loss | public loss ≥10%, average ≤80 ms |
+| Egress congestion | public average >80 ms and loss ≥10%, gateway clean |
+| Undetectable | none of the 20 packets came back (ICMP filtered, or packets died inside the tunnel) |
+
+> 60 / 80 / 10 are empirical lines, not physics. 80 ms is where people start to feel it;
+> the gateway threshold is 60 ms because many access points rate-limit their own ICMP replies —
+> they raise jitter only, not latency or loss, so both must exceed the line to call it "this hop is really congested".
+
+---
+
+## Known limitations
+
+- **Only the "local machine → public probe" segment is visible.** The game-server segment is not, unless you set the probe target to that server IP (many game servers ignore ICMP and will show "undetectable" forever).
+- **Egress IP is usually unavailable.** It is the address the far side sees after the accelerator's NAT — this machine (even as SYSTEM) does not have it. A few vendors write it into their logs.
+- **ICMP may not return in route mode.** When the accelerator pushes the probe packets into the tunnel too, and the tunnel does not forward ICMP, you get "undetectable". That is **not a broken network**; the report marks "went through tunnel but got nothing back" separately and never counts it as "normal".
+- **Node location is inferred.** It uses a free IP database, labelled as inferred — it may be the datacenter location rather than the real node city.
+- **Not every accelerator writes a readable log.** UU encrypts, 逍遥 writes nothing, 外星仔 is traceless — those three can only be detected as "running".
+- **First run on a new machine**: if the accelerator client is not running, the script cannot find its install path — launch that accelerator once so it can be discovered (then it is cached in `_路径缓存.txt`).
+
+---
+
+## FAQ
+
+**Q: It says "undetectable" — is my network broken?**
+Not necessarily. Check "probe path" in `[3]`: if it says "accelerator tunnel", the tunnel probably does not forward ICMP; if it says "direct", that probe target ignores you — try another one via `[5]`.
+
+**Q: What does "running · WFP type" mean?**
+The client is running and WFP filter drivers are present, but **whether it is actually accelerating at this moment cannot be determined**. Such accelerators filter per-process traffic: no adapter, no route change, no local trace. The script writes "unknown" rather than guessing.
+
+**Q: What if I run several accelerators at once?**
+Each is listed (`N accelerators present`), with per-vendor detail on the status page and in `[6]`. Note that **two accelerators sharing the same virtual adapter cannot accelerate simultaneously** — the last one wins.
+
+**Q: Does it slow my machine down?**
+The background process holds roughly 100 MB private memory; `[3]` shows live numbers. `-Action Detect` walks every process module table and takes ~15 s on purpose — **trading time for detection rate**.
+
+**Q: Is any data uploaded?**
+No. Apart from node geolocation, which queries the public `ip-api.com` (IP only, nothing else), everything stays local.
+
+---
+
+## Repository layout
+
+```
+网络质量与加速器监控.ps1        main script (~4,200 lines)
+网络质量与加速器监控.bat        menu entry (double-click this)
+采集加速器日志.ps1              helper: capture a vendor's log to author a new adapter
+采集加速器日志.bat              same, double-clickable
+加速器适配\                     log rules for 16 accelerators (.ini)
+README.md / README.en.md        Chinese / English docs
+AGENTS.md                       guide for AI agents (structure, conventions, pitfalls)
+CHANGELOG.md                    version history
+LICENSE                         MIT
+项目记录.md                     development ledger: why each version changed, how it was verified
+加速器测试流程.md               acceptance procedure for new adapters
+```
+
+---
+
+## License
+
+MIT — use it, change it, sell it, just keep the copyright notice. See [LICENSE](LICENSE).
+
+If it helps, a star is appreciated. If you hit an accelerator that is not recognised, paste the `[6]` output in an issue and an adapter can be added.
+
+## Credits
+
+- PowerShell / .NET
+- [PSScriptAnalyzer](https://github.com/PowerShell/PSScriptAnalyzer) — static analysis before every commit
+- [ip-api.com](https://ip-api.com/) — free node geolocation

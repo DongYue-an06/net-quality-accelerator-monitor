@@ -28,6 +28,9 @@ echo      %cur%
 echo.
 set "ch="
 set /p "ch=请输入数字后回车: "
+if not "%ch%"=="0" if not "%ch%"=="" echo.
+if not "%ch%"=="0" if not "%ch%"=="" echo    脚本加载需要时间，请耐心等待~
+if not "%ch%"=="0" if not "%ch%"=="" echo.
 
 if "%ch%"=="1" powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0网络质量与加速器监控.ps1" -Action Start
 if "%ch%"=="2" powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0网络质量与加速器监控.ps1" -Action Stop

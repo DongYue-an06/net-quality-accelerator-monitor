@@ -1,6 +1,6 @@
 ﻿#requires -Version 5.1
 <#
-  网络质量与加速器监控  v12.4
+  网络质量与加速器监控  v12.5
   Net Quality & Accelerator Monitor
   一键开关 · 连续记录网络质量 · 自动识别游戏加速器与 VPN · 分析报表
 
@@ -129,9 +129,8 @@ $RunValueName = 'CampusNetMonitor'
 
 # ── 程序标识（状态页 / 报告 / 菜单统一用这几个常量，改版本只改这一处）──
 $AppName    = '网络质量与加速器监控'
-$AppVersion = 'v12.4'
+$AppVersion = 'v12.5'
 $AppAuthor  = '冬月 & DSH'
-$AppNameEn  = 'Net Quality & Accelerator Monitor'
 
 $Utf8NoBom = New-Object System.Text.UTF8Encoding($false)
 $Utf8Bom   = New-Object System.Text.UTF8Encoding($true)
@@ -556,7 +555,7 @@ $VirtExcludeHints = 'hyper-v|vethernet|virtualbox|vmware|docker|wsl|loopback|npc
 # 「疑似加速器进程」的路径关键词。只用于提示，不参与判定。
 # 弱证据：单独一条不足以认定，凑够两条才认定。
 # 之所以要「两条」而不是一条：窗口标题太好仿造 —— 浏览器开一个叫「XX加速器」的网页，
-# 标题就命中了；DSH 自己的会话标题也含「加速」二字，v10.9 误报过一次。
+# 标题就命中了；作者本人的开发助手（DSH）自己的会话标题也含「加速」二字，v10.9 误报过一次。
 # 但「标题写着加速器」+「安装目录里躺着 xxx_booster.exe」两条同时成立，就基本没得跑。
 $AccelPathTokens  = '(?i)(jsq|jiasu|jiasuqi|accel|accelerat|booster|speedup|speed ?up|vpn|qihang)'
 $AccelSiblingExes = '(?i)(booster|accel|jiasu|speedup|vpn)'
@@ -913,7 +912,7 @@ function Get-AccelProcess {
         #   强证据 = 白名单名称 / 引擎模块 / 本地代理中转 —— 这三样都很难碰巧成立。
         #   弱证据 = 窗口标题像加速器 / exe 路径含加速器字样 / 同目录躺着 xxx_booster.exe。
         # 弱证据必须两条：标题能仿（浏览器打开一个「XX加速器」的网页标题就中），
-        # 路径能凑巧，单看一条都容易误报 —— DSH 自己的会话标题就误报过一次。
+        # 路径能凑巧，单看一条都容易误报 —— 开发助手（DSH）自己的会话标题就误报过一次。
         $strong = $false
         $isVpn   = $false   # 名字 / 模块像 VPN（v11.2）
         $isAccel = $false   # 名字像游戏加速器
@@ -1502,7 +1501,7 @@ function Resolve-AccelLogPath {
     }
 
     # 没声明日志文件名（纯 whenproc 型）就直接返回空 —— 绝不能退化成 '*.log' 去瞎猜：
-    # 2026-11-29 实测就是这么把别家的日志认成「逍遥加速器」的，还让 DSH 自己继承了 CC 的日志。
+    # 2026-11-29 实测就是这么把别家的日志认成「逍遥加速器」的，还让开发助手（DSH）自己继承了 CC 的日志。
     if ([string]::IsNullOrWhiteSpace($rawName)) { return '' }
     $logName = [string]$rawName
     $vendorName = [string]$Adapter.name
@@ -2867,7 +2866,7 @@ function Show-AccelProbe {
 
     Write-Host ''
     Write-C '  ── 如果上面有你正在用的加速器，但状态认不出来 ──' 'Cyan'
-    Write-C '      把这个加速器的主程序路径（上面「疑似进程」里那一行）告诉 DSH，' 'Gray'
+    Write-C '      把这个加速器的主程序路径（上面「疑似进程」里那一行）告诉任意 AI 智能体（如 DSH / Claude / Codex 等），' 'Gray'
     Write-C '      就能给它写一个 .ini 适配器，下次报告里就有游戏名、节点、出口 IP。' 'Gray'
     Write-Host ''
 }
@@ -3150,7 +3149,6 @@ function Show-Status {
     $gw       = Resolve-Gateway
 
     Write-Host ""
-  Write-C ('  {0}  {1}    作者：{2}' -f $AppName, $AppVersion, $AppAuthor) 'DarkGray'
     Write-C "── 当前状态 ──" 'Cyan'
 
     if ($procId) {
@@ -3419,8 +3417,6 @@ function Show-Report {
 
     Write-Host ""
     Write-C "================= 网络质量报告 =================" 'Cyan'
-  Write-C ('  {0}  {1}    作者：{2}' -f $AppName, $AppVersion, $AppAuthor) 'DarkGray'
-  Write-C ('  {0}' -f $AppNameEn) 'DarkGray'
     Write-C ("  采样 {0} 轮      异常 {1} 轮      正常率 {2:P0}" -f $total, $bad.Count, $okRate) 'White'
     if ($recalced -gt 0) {
         Write-C ("  其中 {0} 轮的判定已按当前规则重算（CSV 里的原始记录没改，只是这份报告按新尺子看）" -f $recalced) 'DarkGray'
@@ -4246,7 +4242,7 @@ switch ($Action) {
     'Ensure' { Invoke-Ensure }
     'Run'    {
             # 开机自启走的是 -Action Run，没有 Start-Monitor 替它写 PID；自己写一份，[2] 才停得掉。
-            Write-RunLog ('自启/后台拉起：PID={0}  引擎={1}  参数=Run' -f $PID, $PSVersionTable.PSVersion.ToString())
+            Write-RunLog ('{0} {1} 启动（作者：{2}）：PID={3}  引擎={4}' -f $AppName, $AppVersion, $AppAuthor, $PID, $PSVersionTable.PSVersion.ToString())
             try { Set-Content -Path $PidFile -Value $PID -Encoding ASCII -ErrorAction Stop } catch { $null = $_ }
         try {
             Invoke-Loop

@@ -1,6 +1,6 @@
 # 网络质量与加速器监控
 
-**Net Quality & Accelerator Monitor**
+**Net Quality & Accelerator Monitor** · 中文 | [English](README.en.md)
 
 一个 Windows 上的 PowerShell 脚本：**长时间连续记录你的网络质量，并告诉你卡在哪一跳、当时在用哪家加速器、走的哪个节点。**
 
@@ -186,6 +186,8 @@ powershell -File 网络质量与加速器监控.ps1 -Action Stop      # 停止�
 采集加速器日志.ps1    辅助：把某家加速器的日志捞出来，方便写新的适配器
 采集加速器日志.bat    同上，双击版
 加速器适配\           16 家加速器的日志读取规则（.ini）
+README.en.md          英文说明
+AGENTS.md             给 AI 智能体的项目说明书（结构 / 约定 / 坑 / 怎么扩适配器）
 CHANGELOG.md          版本历史
 LICENSE               MIT
 项目记录.md           开发台账：每个版本为什么改、怎么验证、踩了什么坑
@@ -198,7 +200,7 @@ LICENSE               MIT
 
 MIT —— 随便用、随便改、商用也行，保留版权声明即可。见 [LICENSE](LICENSE)。
 
-有心的话，用着有用就给颗 star；遇到不认识的加速器，把 `[6]` 的输出贴给我，我加一条适配器。
+有心的话，用着有用就给颗 star；遇到不认识的加速器，把 `[6]` 的输出贴到 issue 里（或者丢给任意 AI 智能体，让它照 `AGENTS.md` 加一条适配器）。
 
 ## 致谢
 

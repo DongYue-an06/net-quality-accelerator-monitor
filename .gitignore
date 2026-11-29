@@ -32,3 +32,10 @@
 /日志采样/
 /_monitor.pid
 /_collector.pid
+!/AGENTS.md
+!/README.en.md
+
+# 截图（README 用）
+!/images/
+!/images/*.png
+!/images/*.jpg
