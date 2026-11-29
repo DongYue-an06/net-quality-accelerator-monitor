@@ -192,7 +192,7 @@ DEVELOPMENT.md                  developer docs (architecture, verdict rules, per
 CHANGELOG.md                    version history
 LICENSE                         MIT
 项目记录.md                     development ledger: why each version changed, how it was verified
-加速器测试流程.md               acceptance procedure for new adapters
+加速器适配指南.md               acceptance procedure for new adapters
 ```
 
 ---
