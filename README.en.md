@@ -48,6 +48,11 @@ That is exactly what this script records.
 ---
 ## Quick start
 
+**Download**: <https://github.com/DongYue-an06/net-quality-accelerator-monitor>
+
+- **Just want to use it**: grab `网络质量与加速器监控.zip` from [Releases](https://github.com/DongYue-an06/net-quality-accelerator-monitor/releases), unzip it into its own folder, done
+- **Want to modify it / add a 17th accelerator**: `git clone https://github.com/DongYue-an06/net-quality-accelerator-monitor.git`, then read [AGENTS.md](AGENTS.en.md) and [加速器适配指南.md](加速器适配指南.en.md)
+
 **Requirements**: Windows 10 / 11, PowerShell 5.1 (built in — PowerShell 7 not needed).
 
 1. Unzip the whole folder somewhere — **into its own folder**, not scattered onto your Desktop or into an existing folder, so it does not mix with your own files (and not into a directory that needs admin rights, such as `C:\Program Files`)

@@ -48,6 +48,11 @@
 ---
 ## 快速开始
 
+**下载**：<https://github.com/DongYue-an06/net-quality-accelerator-monitor>
+
+- **只想用**：到 [Releases](https://github.com/DongYue-an06/net-quality-accelerator-monitor/releases) 下 网络质量与加速器监控.zip，解压到单独一个文件夹就能跑
+- **想改 / 想加第 17 家加速器**：`git clone https://github.com/DongYue-an06/net-quality-accelerator-monitor.git`，然后看 [AGENTS.md](AGENTS.md) 与 [加速器适配指南.md](加速器适配指南.md)
+
 **环境**：Windows 10 / 11，PowerShell 5.1（系统自带，不需要装 PowerShell 7）。
 
 1. 把整个文件夹解压到任意位置 —— **单独一个文件夹**，别把里面的文件散着放进桌面或已有文件夹，免得和你自己的东西混在一起（也不要放在需要管理员权限才能写的目录，比如 `C:\Program Files`）
