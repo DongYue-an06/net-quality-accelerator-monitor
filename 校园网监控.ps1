@@ -627,6 +627,73 @@ $AccelNoAdapter = @(
     }
 )
 
+# ────────────────  每轮快照（v12.1）：一轮只取一次进程 / 驱动 / 连接表  ────────────────
+#
+# 为什么要有这一层：
+#   一轮采样里 Get-AccelProcess 会被调 5 次（自己、WFP 判据、连接兜底、在场名单、疑似进程表），
+#   每次都要重新取一遍进程表 + 父进程表 + 整张 TCP 连接表；Get-RelayPeer 还要按 pid 逐个查连接。
+#   实测这些重复查询能占掉一轮里几百毫秒的纯开销，而它们的结果在同一秒内几乎不变。
+#   所以改成「一轮开头取一份，其余地方读缓存」。
+#
+# 为什么敢缓存：
+#   缓存有寿命（$SnapTtlSec 秒），过期自动重取；采样一轮里的查询都集中在同一秒内，
+#   而加速器状态的变化尺度是分钟级 —— 十几秒前的进程表不会影响判定。
+$script:SnapProcs   = $null
+$script:SnapDrivers = $null
+$script:SnapTcp     = $null
+$script:SnapParents = $null
+$script:SnapPaths   = $null
+$script:SnapAt      = [datetime]::MinValue
+$script:SnapTtlSec  = 15
+$script:ModScanCache = @{}   # pid → 本轮已扫过的模块结论（每轮清空）
+
+function Initialize-RoundSnapshot {
+    <#  立刻重取一份快照。一轮采样开头调一次；Detect / Status 这类一次性命令也会在第一次取数时自动调。 #>
+    $script:SnapAt      = Get-Date
+    $script:ModScanCache = @{}
+    $script:SnapProcs   = @(Get-Process -ErrorAction SilentlyContinue)
+    try { $script:SnapDrivers = @(Get-CimInstance Win32_SystemDriver -ErrorAction SilentlyContinue) } catch { $script:SnapDrivers = @() }
+    try { $script:SnapTcp = @(Get-NetTCPConnection -ErrorAction SilentlyContinue) } catch { $script:SnapTcp = @() }
+    $pp = @{}
+    $paths = @{}
+    # 一次 CIM 同时取父进程和可执行路径：实测 122 毫秒、覆盖 93% 的进程，
+    # 而逐个进程读 .Path 要 6.5 毫秒 × 250 个进程 ≈ 1.6 秒，而且在 Get-AccelProcess 里被读了 3 遍。
+    try {
+        foreach ($ci in @(Get-CimInstance -ClassName Win32_Process -Property ProcessId, ParentProcessId, ExecutablePath -ErrorAction SilentlyContinue)) {
+            $pp[[int]$ci.ProcessId] = [int]$ci.ParentProcessId
+            if ($ci.ExecutablePath) { $paths[[int]$ci.ProcessId] = [string]$ci.ExecutablePath }
+        }
+    } catch { $pp = @{}; $paths = @{} }
+    $script:SnapParents = $pp
+    $script:SnapPaths = $paths
+}
+
+function Test-SnapshotExpired {
+    if ($null -eq $script:SnapProcs) { return $true }
+    return (((Get-Date) - $script:SnapAt).TotalSeconds -gt $script:SnapTtlSec)
+}
+
+function Get-SnapProcessList   { if (Test-SnapshotExpired) { Initialize-RoundSnapshot }; return $script:SnapProcs }
+function Get-SnapDriverList { if (Test-SnapshotExpired) { Initialize-RoundSnapshot }; return $script:SnapDrivers }
+function Get-SnapTcp     { if (Test-SnapshotExpired) { Initialize-RoundSnapshot }; return $script:SnapTcp }
+function Get-SnapParentMap { if (Test-SnapshotExpired) { Initialize-RoundSnapshot }; return $script:SnapParents }
+function Get-SnapPathMap   { if (Test-SnapshotExpired) { Initialize-RoundSnapshot }; return $script:SnapPaths }
+
+function Get-ProcPath {
+    <#  取进程的可执行路径：先查本轮快照（CIM 一次取回），查不到才回退到逐个读 .Path。
+        回退只发生在系统进程（Idle / System / csrss / services …）身上，它们不可能是加速器。 #>
+    param($Proc)
+    if ($null -eq $Proc) { return '' }
+    $id = 0
+    try { $id = [int]$Proc.Id } catch { $id = 0 }
+    if ($id -gt 0) {
+        try {
+            $map = Get-SnapPathMap
+            if ($map -and $map.ContainsKey($id) -and $map[$id]) { return [string]$map[$id] }
+        } catch { $null = $_ }
+    }
+    try { return [string]$Proc.Path } catch { return '' }
+}
 function Get-VpnSignal {
     <#  只看本机有没有「流量被第三方接管」的通用证据。
         不判断是哪家、不判断节点，只判断有没有被接管、以及证据有多硬。 #>
@@ -735,7 +802,7 @@ function Get-VpnSignal {
             foreach ($conn in @(Get-NetTCPConnection -State Listen -LocalPort $port -ErrorAction SilentlyContinue)) {
                 $pr = Get-Process -Id $conn.OwningProcess -ErrorAction SilentlyContinue
                 if ($null -eq $pr) { continue }
-                $sigText = ([string]$pr.ProcessName + ' ' + [string]$pr.Path)
+                $sigText = ([string]$pr.ProcessName + ' ' + (Get-ProcPath $pr))
                 if ($sigText -match $AccelProcHints) {
                     $edgeText = ('本地 {0} 端口反代（{1}）' -f $port, $pr.ProcessName)
                     $reverseProxy = $true
@@ -789,29 +856,23 @@ function Get-AccelProcess {
 
 
     # ── 进程表按 pid 建索引（v11.2）：父子链判据要用，顺便避免主循环里重复 Get-Process ──
-    $allProcs = @(Get-Process -ErrorAction SilentlyContinue)
+    $allProcs = @(Get-SnapProcessList)
     $procById = @{}
     foreach ($q in $allProcs) { $procById[[int]$q.Id] = $q }
     # 父进程表：PS 5.1 的 Get-Process 返回的是 .NET Framework 的 Process，没有 .Parent 属性，
     # 只能走一次 CIM 把 ProcessId→ParentProcessId 全取下来（约 0.2 秒，一轮只取一次）。
-    $parentOf = @{}
-    try {
-        foreach ($ci in @(Get-CimInstance -ClassName Win32_Process -Property ProcessId, ParentProcessId -ErrorAction SilentlyContinue)) {
-            $parentOf[[int]$ci.ProcessId] = [int]$ci.ParentProcessId
-        }
-    } catch { $parentOf = @{} }
+    $parentOf = Get-SnapParentMap
     # 「便宜版」的疑似判定：只看名字 / 路径，不碰模块表 —— 父进程链最多往上爬 3 层，
     # 每层都去遍历模块表会把 Detect 从 15 秒拖到分钟级。
     $cheapAccel = @{}
     foreach ($q in $allProcs) {
         $qp = ''
-        try { $qp = [string]$q.Path } catch { $qp = '' }
+        $qp = Get-ProcPath $q
         if ([string]::IsNullOrWhiteSpace($qp)) { continue }
         if (($qp -match $AccelProcHints) -or ($qp -match $VpnProcHints) -or ($qp -match $AccelPathTokens)) { $cheapAccel[[int]$q.Id] = $true }
     }
     # ── 网络一次性取全，按 pid 复用，避免每个进程各查一遍 ──
-    $conns = @()
-    try { $conns = @(Get-NetTCPConnection -ErrorAction SilentlyContinue) } catch { $conns = @() }
+    $conns = @(Get-SnapTcp)
     $loop4 = '127.0.0.1'
     $loop6 = '::1'
     $privPtn = '^(10\.|127\.|169\.254\.|192\.168\.|172\.(1[6-9]|2[0-9]|3[01])\.|100\.(6[4-9]|[7-9][0-9]|1[01][0-9]|12[0-7])\.|0\.0\.0\.0$|::|fe80|fc|fd)'
@@ -858,8 +919,7 @@ function Get-AccelProcess {
     }
 
     foreach ($p in $allProcs) {
-        $path = ''
-        try { $path = [string]$p.Path } catch { $path = '' }
+        $path = Get-ProcPath $p
         if ([string]::IsNullOrWhiteSpace($path)) { continue }
         $dir = ''
         try { $dir = [System.IO.Path]::GetDirectoryName($path) } catch { $dir = '' }
@@ -957,35 +1017,54 @@ function Get-AccelProcess {
         if ($scanMods) {
             $modHits = @()
             $modPathHit = ''
-            try {
-                foreach ($m in $p.Modules) {
-                    $mn = ''
-                    try { $mn = [System.IO.Path]::GetFileName([string]$m.FileName) } catch { $mn = '' }
-                    if (-not $mn) { continue }
-                    # 模块路径归属：这个 DLL 是从哪个目录加载的。比「零件名」更硬 ——
-                    # 完全自研 SDK 的新厂商零件名认不出，但 DLL 的安装路径出卖它。
-                    # 只认不在 Windows 目录下的路径：系统 DLL 里也有一堆带 accel / proxy 字样的。
-                    $mp = ''
-                    try { $mp = [string]$m.FileName } catch { $mp = '' }
-                    if ($mp -and ($mp -notmatch '(?i)^[a-z]:\\windows\\') -and ($mp -match $AccelOrVpnPathTokens)) {
-                        if (-not $modPathHit) { $modPathHit = $mp }
-                        # 同一个 DLL，路径里是 VPN 技术词（clash / wireguard / sing-box …）就记 VPN 类型
-                        if ($mp -match $VpnPathTokens) { $isVpn = $true }
+            # 模块表读取是本函数最贵的一步：一轮里 Get-AccelProcess 会被调 5 次，
+            # 同一批进程会被反复扫 5 遍（实测单次扫全部候选约 4 秒 → 一轮十几秒）。
+            # 模块只在进程启动时加载，一轮之内不会变，所以按 pid 缓存一次就够。
+            # 缓存随每轮快照一起清空（Initialize-RoundSnapshot），不会带入上一轮的旧结果。
+            $scanCached = $null
+            if ($myId -gt 0) {
+                try { if ($script:ModScanCache.ContainsKey($myId)) { $scanCached = $script:ModScanCache[$myId] } } catch { $scanCached = $null }
+            }
+            if ($scanCached) {
+                $modHits    = @($scanCached.Hits)
+                $modPathHit = [string]$scanCached.Path
+                if ($scanCached.Vpn) { $isVpn = $true }
+            } else {
+                try {
+                    foreach ($m in $p.Modules) {
+                        $mn = ''
+                        try { $mn = [System.IO.Path]::GetFileName([string]$m.FileName) } catch { $mn = '' }
+                        if (-not $mn) { continue }
+                        # 模块路径归属：这个 DLL 是从哪个目录加载的。比「零件名」更硬 ——
+                        # 完全自研 SDK 的新厂商零件名认不出，但 DLL 的安装路径出卖它。
+                        # 只认不在 Windows 目录下的路径：系统 DLL 里也有一堆带 accel / proxy 字样的。
+                        $mp = ''
+                        try { $mp = [string]$m.FileName } catch { $mp = '' }
+                        if ($mp -and ($mp -notmatch '(?i)^[a-z]:\\windows\\') -and ($mp -match $AccelOrVpnPathTokens)) {
+                            if (-not $modPathHit) { $modPathHit = $mp }
+                            # 同一个 DLL，路径里是 VPN 技术词（clash / wireguard / sing-box …）就记 VPN 类型
+                            if ($mp -match $VpnPathTokens) { $isVpn = $true }
+                        }
+                        if ($AccelEngineFiles -contains $mn.ToLower()) {
+                            if ($modHits -notcontains $mn) { $modHits += $mn }
+                            # Wintun 是 WireGuard 系 VPN 的隧道网卡驱动，游戏加速器不用它 —— 见到就记 VPN
+                            if ($mn.ToLower() -in @('wintun.dll', 'libwintun.dll', 'wireguard.dll')) { $isVpn = $true }
+                        }
                     }
-                    if ($AccelEngineFiles -contains $mn.ToLower()) {
-                        if ($modHits -notcontains $mn) { $modHits += $mn }
-                        # Wintun 是 WireGuard 系 VPN 的隧道网卡驱动，游戏加速器不用它 —— 见到就记 VPN
-                        if ($mn.ToLower() -in @('wintun.dll', 'libwintun.dll', 'wireguard.dll')) { $isVpn = $true }
-                    }
+                } catch { $modHits = @() }   # 有的进程（受保护 / 别的会话）读不到模块表，跳过就是
+                if ($myId -gt 0) {
+                    try { $script:ModScanCache[$myId] = [pscustomobject]@{ Hits = @($modHits); Path = $modPathHit; Vpn = $isVpn } } catch { $null = $_ }
                 }
-            } catch { $modHits = @() }   # 有的进程（受保护 / 别的会话）读不到模块表，跳过就是
+            }
+            # 两条独立证据：认出了公共零件（引擎）、或认出了「DLL 来自加速器目录」。
+            # 原来把「路径命中」嵌在「零件命中」里面，导致只有路径命中时反而什么都没记 —— 已拆开。
             if ($modHits.Count -gt 0) {
                 [void]$hits.Add(('引擎 {0}' -f ($modHits -join ' + ')))
                 $strong = $true
+            }
             if ($modPathHit) {
                 [void]$hits.Add(('模块来自加速器目录（{0}）' -f [System.IO.Path]::GetFileName($modPathHit)))
                 $strong = $true
-            }
             }
         }
         # ④ 本地代理中转：有别的进程连进它在本机的回环端口。
@@ -1149,7 +1228,7 @@ function Get-AccelDiscoverRoot {
     $plist = @(Get-AccelProcess)
     if ($OnlyProc) { $plist = @($OnlyProc) }
     foreach ($pr in $plist) {
-        $exe = [string]$pr.Path
+        $exe = Get-ProcPath $pr
         if ([string]::IsNullOrWhiteSpace($exe)) { continue }
         $dir = ''
         try { $dir = [System.IO.Path]::GetDirectoryName($exe) } catch { $dir = '' }
@@ -1379,8 +1458,9 @@ function Find-AccelLogAuto {
         foreach ($pn in (@([string]$Adapter.process) -split '\|')) {
             $nm = [System.IO.Path]::GetFileNameWithoutExtension($pn.Trim())
             if ([string]::IsNullOrWhiteSpace($nm)) { continue }
-            foreach ($pr in @(Get-Process -Name $nm -ErrorAction SilentlyContinue)) {
-                try { if ($pr.Path) { $exes.Add([string]$pr.Path) } } catch { $null = $_ }
+            foreach ($pr in @(Get-SnapProcessList | Where-Object { $_.ProcessName -eq $nm })) {
+                $pp0 = Get-ProcPath $pr
+                if ($pp0) { $exes.Add($pp0) }
             }
         }
     }
@@ -1638,7 +1718,7 @@ function Get-WfpAccelSignal {
     }
 
     $drv = @()
-    foreach ($d in @(Get-CimInstance Win32_SystemDriver -ErrorAction SilentlyContinue)) {
+    foreach ($d in @(Get-SnapDriverList)) {
         if ([string]$d.State -ne 'Running') { continue }
         $nm = [string]$d.Name
         $dn = [string]$d.DisplayName
@@ -1740,16 +1820,15 @@ function Get-RelayPeer {
     <#  候选进程（加速器 + 常见游戏/平台）的 TCP 对端，已剔除内网。 #>
     $res  = New-Object System.Collections.ArrayList
     $seen = @{}
-    foreach ($p in @(Get-Process -ErrorAction SilentlyContinue)) {
-        $path = ''
-        try { $path = [string]$p.Path } catch { $path = '' }
+    foreach ($p in @(Get-SnapProcessList)) {
+        $path = Get-ProcPath $p
         $isAccel = $false
         if (-not [string]::IsNullOrWhiteSpace($path)) {
             if ($path -match $AccelProcHints) { $isAccel = $true }
         }
         if (-not $isAccel -and ([string]$p.ProcessName -notmatch $RelayProcHints)) { continue }
 
-        foreach ($c in @(Get-NetTCPConnection -OwningProcess $p.Id -ErrorAction SilentlyContinue)) {
+        foreach ($c in @(Get-SnapTcp | Where-Object { [int]$_.OwningProcess -eq [int]$p.Id })) {
             $ip = [string]$c.RemoteAddress
             if (Test-PrivateIp -Ip $ip) { continue }
             if ($seen.ContainsKey($ip)) { continue }
@@ -1919,8 +1998,8 @@ function Get-AccelAbroadPeer {
     if ($ids.Count -eq 0) { return $res }
 
     $priv = '^(10\.|127\.|169\.254\.|192\.168\.|172\.(1[6-9]|2[0-9]|3[01])\.|100\.(6[4-9]|[7-9][0-9]|1[01][0-9]|12[0-7])\.|0\.0\.0\.0$|169\.|224\.|239\.|::|fe80|fc|fd)'
-    $ips = @(Get-NetTCPConnection -State Established -ErrorAction SilentlyContinue |
-        Where-Object { $ids -contains [int]$_.OwningProcess } |
+    $ips = @(Get-SnapTcp |
+        Where-Object { [string]$_.State -eq 'Established' -and ($ids -contains [int]$_.OwningProcess) } |
         ForEach-Object { [string]$_.RemoteAddress } |
         Where-Object { $_ -and ($_ -notmatch $priv) } |
         Sort-Object -Unique)
@@ -1966,7 +2045,7 @@ function Get-AccelState {
             foreach ($pn in (@([string]$ad.process) -split '\|')) {
                 $nm = [System.IO.Path]::GetFileNameWithoutExtension($pn.Trim())
                 if ([string]::IsNullOrWhiteSpace($nm)) { continue }
-                if (@(Get-Process -Name $nm -ErrorAction SilentlyContinue).Count -gt 0) { $alive = $true; break }
+                if (@(Get-SnapProcessList | Where-Object { $_.ProcessName -eq $nm }).Count -gt 0) { $alive = $true; break }
             }
             if (-not $alive) { continue }
         }
@@ -1982,7 +2061,7 @@ function Get-AccelState {
             foreach ($wn in (@([string]$ad.whenproc) -split '\|')) {
                 $wnm = [System.IO.Path]::GetFileNameWithoutExtension($wn.Trim())
                 if ([string]::IsNullOrWhiteSpace($wnm)) { continue }
-                $hitHelper += @(Get-Process -Name $wnm -ErrorAction SilentlyContinue)
+                $hitHelper += @(Get-SnapProcessList | Where-Object { $_.ProcessName -eq $wnm })
             }
             if ($hitHelper.Count -gt 0) {
                 $vendor       = [string]$ad.name
@@ -2277,7 +2356,7 @@ function Get-AccelRoster {
         读不出日志的（UU / 逍遥这类加密或无日志的）如实写「状态未知」，不猜。
     #>
     $rows  = New-Object System.Collections.ArrayList
-    $procs = @(Get-Process -ErrorAction SilentlyContinue)
+    $procs = @(Get-SnapProcessList)
 
     foreach ($ad in @(Get-AccelAdapterList)) {
         # ini 里写的是「XianNiu.exe」这种文件名，而 Get-Process 的 ProcessName 没有扩展名 ——
@@ -2404,12 +2483,14 @@ function Get-TunnelTraffic {
     # (2) 同一条连接会有多条（比如 Steam 对同一个 CDN 开 3 个连接），要按「进程＋对端」合并成一行并计数，
     #     否则表里全是重复行。
     $agg = @{}
-    foreach ($c2 in @(Get-NetTCPConnection -State Established -ErrorAction SilentlyContinue)) {
+    foreach ($c2 in @(Get-SnapTcp | Where-Object { [string]$_.State -eq 'Established' })) {
         if ($tunAddrs -notcontains [string]$c2.LocalAddress) { continue }
         $rip = [string]$c2.RemoteAddress
         if (Test-PrivateIp -Ip $rip) { continue }
         $pn = ('PID {0}' -f $c2.OwningProcess)
-        try { $pn = (Get-Process -Id $c2.OwningProcess -ErrorAction Stop).ProcessName } catch { $null = $_ }
+        $pp2 = $null
+        try { $pp2 = Get-SnapProcessList | Where-Object { [int]$_.Id -eq [int]$c2.OwningProcess } | Select-Object -First 1 } catch { $pp2 = $null }
+        if ($pp2) { $pn = [string]$pp2.ProcessName }
         $key = ('{0}|{1}|{2}' -f $pn, $rip, [int]$c2.RemotePort)
         if ($agg.ContainsKey($key)) { $agg[$key].N = [int]$agg[$key].N + 1 }
         else { $agg[$key] = [pscustomobject]@{ Proc = $pn; Remote = $rip; Port = [int]$c2.RemotePort; N = 1 } }
@@ -3192,10 +3273,14 @@ function Show-Status {
         $np = @(([string]$acc.Note) -split '；' | Where-Object { -not [string]::IsNullOrWhiteSpace($_) })
         if ($np.Count -gt 0) {
             Write-C ("  加速器注 : {0}" -f $np[0]) 'DarkGray'
-            for ($ni = 1; $ni -lt $np.Count; $ni++) { Write-C ("             {0}" -f $np[$ni]) 'DarkGray' }
-        }
-    }
-
+            for ($ni = 1; $ni -lt $np.Count; $ni++) { Write-C ("             {0}" -f $np[$ni]) 'DarkGray' }
+
+        }
+
+    }
+
+
+
     # 多家同时在场时逐个列出来（v11.4）。只有一家就省掉这张表 —— 上面那些行已经把
     # 游戏 / 节点 / 服务器 / 出口都写全了，再列一遍是重复。
     # roster 已经在函数开头算过了，这里直接用
@@ -3907,6 +3992,7 @@ function Invoke-Loop {
 
             $verdict = Get-Verdict -Wan $pair.Wan -Gw $pair.Gw -HasGateway $hasGw -Correlated $pair.Correlated
 
+            Initialize-RoundSnapshot
             $acc = Get-AccelState
 
             # 这一轮的探测包到底走了哪条路：直接取 Get-AccelState 里 Find-NetRoute 的实测结果，
