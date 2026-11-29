@@ -101,6 +101,8 @@ CHANGELOG.md               版本历史（从台账抽出的版本标题）
 | `begin` | 字段扫描的上界，命中即停止回溯（和 `on` 相同可省略） |
 | `game` / `region` / `node` / `server` / `mode` / `egress` | 各字段的取值正则，**取第 1 个捕获组** |
 
+**ini 文件编码：UTF-8 带 BOM + CRLF。** 读取用的是 `[System.IO.File]::ReadAllLines()`（不带编码参数），它按 UTF-8 解码并自动剥离 BOM；**没有 BOM 的中文 ini 会被 .NET 当 UTF-8 硬解，中文注释和名称直接变乱码**。
+
 ---
 
 ## 6. 验证流程（每次改代码都要走）
