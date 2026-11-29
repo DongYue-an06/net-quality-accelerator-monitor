@@ -1,6 +1,6 @@
 ﻿#requires -Version 5.1
 <#
-  网络质量与加速器监控  v12.5
+  网络质量与加速器监控  v12.6
   Net Quality & Accelerator Monitor
   一键开关 · 连续记录网络质量 · 自动识别游戏加速器与 VPN · 分析报表
 
@@ -129,7 +129,7 @@ $RunValueName = 'CampusNetMonitor'
 
 # ── 程序标识（状态页 / 报告 / 菜单统一用这几个常量，改版本只改这一处）──
 $AppName    = '网络质量与加速器监控'
-$AppVersion = 'v12.5'
+$AppVersion = 'v12.6'
 $AppAuthor  = '冬月 & DSH'
 
 $Utf8NoBom = New-Object System.Text.UTF8Encoding($false)
@@ -1511,7 +1511,22 @@ function Resolve-AccelLogPath {
     $cacheK = $vendorName + '|' + $logName
     if ($pathCache.ContainsKey($cacheK)) {
         $cachedPath = [string]$pathCache[$cacheK]
-        if ($cachedPath -and (Test-Path -LiteralPath $cachedPath)) { return $cachedPath }
+        if ($cachedPath -and (Test-Path -LiteralPath $cachedPath)) {
+            # 例外：「按日期轮转」的日志（迅雷 / 给梨的 app_2026-11-27.log 这种）每天换一个新文件，
+            # 旧文件永远还在 —— 直接返回缓存就会一直读昨天那份，表现是「明明在加速却显示未加速」。
+            # 2026-11-29 实测踩到：两家都因此卡在 11-27 的文件上。所以命中缓存后仍要在同目录里
+            # 按 LastWriteTime 取一次最新，换了就更新缓存。目录扫描只是一次浅层枚举，开销可忽略。
+            $cachedDir = [System.IO.Path]::GetDirectoryName($cachedPath)
+            if ($cachedDir -and (Test-Path -LiteralPath $cachedDir)) {
+                $newer = @(Get-ChildItem -LiteralPath $cachedDir -Filter $logName -File -ErrorAction SilentlyContinue |
+                           Sort-Object -Property LastWriteTime -Descending) | Select-Object -First 1
+                if ($newer -and ([string]$newer.FullName -ne $cachedPath)) {
+                    Save-AccelLogPathCache -Vendor $vendorName -Name $logName -Path ([string]$newer.FullName)
+                    return [string]$newer.FullName
+                }
+            }
+            return $cachedPath
+        }
     }
 
     # 3) 自动发现：从进程 exe 所在目录往下找日志文件名。
@@ -1620,7 +1635,13 @@ function Read-AccelLogState {
         if ($ev[$i] -match [string]$Adapter.on) { $onIdx = $i }
         if ($Adapter.off -and $ev[$i] -match [string]$Adapter.off) { $offIdx = $i }
     }
-    if ($onIdx -lt 0) { if ($hintNote) { $st.Note = $hintNote }; return $st }        # 从来没出现过「加速成功」= 没在加速
+    if ($onIdx -lt 0) {
+        # 一条加速记录都没有：最可能是「按日期轮转」的日志刚换到新文件（前一天 23:xx 开始的会话，
+        # 0 点后新文件里还没有 startAcc）。给出说明，别让人以为是识别坏了。
+        if ($hintNote) { $st.Note = $hintNote }
+        elseif ($offIdx -lt 0) { $st.Note = '日志里没有「加速成功」记录（按日期轮转的日志可能刚换到新文件）' }
+        return $st
+    }
     if ($onIdx -lt $offIdx) { if ($hintNote) { $st.Note = $hintNote }; return $st }  # 最后一条状态是「停止」
     # 有些加速器的日志是「整段二进制追加、没有换行」的（迅游的 sentry breadcrumb 就是这样：
     # 整个文件只有一行）。这种日志里 on 和 off 会落在同一行，行号比不出先后 —— 改按字符位置比。

@@ -162,6 +162,7 @@ Import-Module "$env:USERPROFILE\.vscode\extensions\ms-vscode.powershell-*\module
 | `New-ScheduledTaskAction -WorkingDirectory ''` | 报「参数不能为 Null 或空」 | 空的时候干脆不传该参数 |
 | `RepetitionDuration=[TimeSpan]::MaxValue` | 任务 XML 超范围报错 | 不写这个参数即无限重复 |
 | 非交互模式 | 脚本里 `Read-Host` 直接抛异常 | 加 `-Yes` 之类的开关跳过交互 |
+| **按日期轮转的日志** | 路径缓存记住的是 `app_2026-11-27.log` 这种旧文件，它永远还在 → 每天读的都是昨天那份，表现为「明明在加速却显示未加速」 | 命中缓存后**仍要**在同目录按 `LastWriteTime` 再取一次最新（v12.6 修） |
 
 ---
 
