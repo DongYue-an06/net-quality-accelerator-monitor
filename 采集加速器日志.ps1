@@ -15,7 +15,7 @@
 # =====================================================================
 
 param(
-    [string]$Root        = 'D:\app\jsqcs',
+    [string]$Root        = '',      # 留空 = 按「加速器适配」里的进程名自动推测安装根
     [int]   $IntervalSec = 2,
     [int]   $Minutes     = 0
 )
@@ -27,6 +27,49 @@ $Stamp      = Get-Date -Format 'yyyyMMdd_HHmmss'
 $OutFile    = Join-Path $OutDir ('采集_' + $Stamp + '.log')
 
 if (-not (Test-Path $OutDir)) { New-Item -ItemType Directory -Path $OutDir -Force | Out-Null }
+
+# ---- 安装根：留空时按「加速器适配」里的进程名自动推测，不在代码里写死任何本机路径 ----
+if ([string]::IsNullOrWhiteSpace($Root)) {
+    $adapterDir = Join-Path $ScriptBase '加速器适配'
+    $dirs = @()
+    if (Test-Path -LiteralPath $adapterDir) {
+        foreach ($ini in @(Get-ChildItem -LiteralPath $adapterDir -Filter *.ini -File -ErrorAction SilentlyContinue)) {
+            $txt = Get-Content -LiteralPath $ini.FullName -Raw -ErrorAction SilentlyContinue
+            if ($txt -match '(?im)^\s*process\s*=\s*(.+)$') {
+                foreach ($nm in ($Matches[1] -split '\|')) {
+                    $nmBase = [System.IO.Path]::GetFileNameWithoutExtension($nm.Trim())
+                    if (-not $nmBase) { continue }
+                    foreach ($proc in @(Get-Process -Name $nmBase -ErrorAction SilentlyContinue)) {
+                        if ($proc.Path) { $dirs += (Split-Path -Parent $proc.Path) }
+                    }
+                }
+            }
+        }
+    }
+    $dirs = @($dirs | Sort-Object -Unique)
+    if ($dirs.Count -gt 0) {
+        # 取所有 exe 所在目录的公共父路径当「安装根」
+        $parts = @()
+        foreach ($d in $dirs) { $parts += ,@($d -split '\\') }
+        $minLen = ($parts | ForEach-Object { $_.Count } | Measure-Object -Minimum).Minimum
+        $common = @()
+        for ($i = 0; $i -lt $minLen; $i++) {
+            $seg = $parts[0][$i]; $same = $true
+            foreach ($pp in $parts) { if ($pp[$i] -ne $seg) { $same = $false; break } }
+            if (-not $same) { break }
+            $common += $seg
+        }
+        if ($common.Count -gt 1) { $Root = ($common -join '\') }
+    }
+}
+
+if ([string]::IsNullOrWhiteSpace($Root) -or -not (Test-Path -LiteralPath $Root)) {
+    Write-Host ''
+    Write-Host '  找不到加速器安装根。请先打开一次任一家加速器（让脚本能看到它的进程），或者手动指定：' -ForegroundColor Yellow
+    Write-Host '    powershell -NoProfile -ExecutionPolicy Bypass -File 采集加速器日志.ps1 -Root "你的加速器安装目录"' -ForegroundColor Yellow
+    Write-Host ''
+    return
+}
 
 # 日志可能是 UTF-8 也可能是 GBK，先按 UTF-8 解，出现替换符再退回 GBK
 function Convert-LogChunk {
