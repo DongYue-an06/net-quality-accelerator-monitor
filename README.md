@@ -50,7 +50,7 @@
 
 **下载**：<https://github.com/DongYue-an06/net-quality-accelerator-monitor>
 
-- **只想用**：从 [最新版 v12.8](https://github.com/DongYue-an06/net-quality-accelerator-monitor/releases/tag/v12.8-2026-11-29) 下载 `网络质量与加速器监控.zip`（Release 附件），解压到单独一个文件夹就能跑
+- **只想用**：从 [最新版 v12.8](https://github.com/DongYue-an06/net-quality-accelerator-monitor/releases/tag/v12.8-2026-11-29) 的 Assets 里下载 `net-quality-accelerator-monitor-v12.8.zip`，解压到单独一个文件夹就能跑
 - **想改 / 想加第 17 家加速器**：`git clone https://github.com/DongYue-an06/net-quality-accelerator-monitor.git`，然后看 [AGENTS.md](AGENTS.md) 与 [加速器适配指南.md](加速器适配指南.md)
 
 **环境**：Windows 10 / 11，PowerShell 5.1（系统自带，不需要装 PowerShell 7）。
