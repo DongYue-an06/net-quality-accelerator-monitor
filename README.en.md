@@ -216,7 +216,7 @@ AGENTS.md / AGENTS.en.md        guide for AI agents (hard rules, conventions, pi
 DEVELOPMENT.md / .en.md         developer docs (architecture, verdict rules, performance, trade-offs)
 CHANGELOG.md / CHANGELOG.en.md  version history
 LICENSE                         MIT
-项目记录.md / 项目记录.en.md    development ledger: why each version changed, how it was verified
+项目记录.md / 项目记录.en.md    development ledger — full English translation (the Chinese file is authoritative)
 加速器适配指南.md / .en.md      acceptance procedure for new adapters
 ```
 

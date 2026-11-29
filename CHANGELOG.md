@@ -3,7 +3,7 @@
 > 本文件由 `项目记录.md` 的版本条目整理而来。**新的在最上面。**
 > 每条只写「改了什么」；为什么改、怎么验证的、踩了什么坑，都在 `项目记录.md` 里。
 
-- **v12.8**（2026-11-29）开源前补免责声明（README 中英各 6 条）+ 作者节说明「DSH = DeepSeek Harness，协助开发的 AI 智能体」（脚本界面只留署名）+ 新增 5 个英文文档（AGENTS / DEVELOPMENT / 加速器适配指南 / CHANGELOG / 项目记录摘要）；**同日开源发布**：https://github.com/DongYue-an06/net-quality-accelerator-monitor/releases/tag/v12.8-2026-11-29（MIT）
+- **v12.8**（2026-11-29）开源前补免责声明（README 中英各 6 条）+ 作者节说明「DSH = DeepSeek Harness，协助开发的 AI 智能体」（脚本界面只留署名）+ 新增 5 个英文文档（AGENTS / DEVELOPMENT / 加速器适配指南 / CHANGELOG / 项目记录全文直译）；**同日开源发布**：https://github.com/DongYue-an06/net-quality-accelerator-monitor/releases/tag/v12.8-2026-11-29（MIT）
 - **文档**（2026-11-29）新增 `DEVELOPMENT.md`（开发文档：架构 / 每轮生命周期 / 判定规则全表 / 性能账本 / 设计取舍 / 常见改动 SOP）；`加速器测试流程.md` 重写为 `加速器适配指南.md`（面向贡献者的适配与验收指南，git mv 保历史）；脚本本体仍是 v12.6
 - **v12.7**（2026-11-29）.bat 横幅版本号改为从主脚本自动读取（原来写死 v12.4，升版本总漏）；修掉插入行是 LF、cmd 把 for 语句切碎的 bug
 - **v12.6**（2026-11-29）修「迅雷 / 给梨 明明在加速却显示未加速」：路径缓存不再钉死旧日期的日志文件
