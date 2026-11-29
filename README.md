@@ -50,6 +50,7 @@
 
 **下载**：<https://github.com/DongYue-an06/net-quality-accelerator-monitor>
 
+- **只看引导**：压缩包里有个 `请双击网络质量与加速器监控bat文件使用.txt`，第一次用就先看它（一步一步，含常见问题）
 - **只想用**：从 [最新版](https://github.com/DongYue-an06/net-quality-accelerator-monitor/releases/latest) 的 Assets 里下载 `net-quality-accelerator-monitor-v12.8.1.zip`，解压到单独一个文件夹就能跑。下载链接失效或遇到问题，请 [提 issue](https://github.com/DongYue-an06/net-quality-accelerator-monitor/issues)
 - **想改 / 想加第 17 家加速器**：`git clone https://github.com/DongYue-an06/net-quality-accelerator-monitor.git`，然后看 [AGENTS.md](AGENTS.md) 与 [加速器适配指南.md](加速器适配指南.md)
 

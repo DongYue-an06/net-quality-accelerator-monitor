@@ -50,6 +50,7 @@ That is exactly what this script records.
 
 **Download**: <https://github.com/DongYue-an06/net-quality-accelerator-monitor>
 
+- **New to it?** The zip ships `请双击网络质量与加速器监控bat文件使用.txt` — a step-by-step Chinese guide for first-time users, including a FAQ
 - **Just want to use it**: download `net-quality-accelerator-monitor-v12.8.1.zip` from the Assets section of [the latest release](https://github.com/DongYue-an06/net-quality-accelerator-monitor/releases/latest), unzip it into its own folder, done. If the download link is broken or something looks wrong, please [open an issue](https://github.com/DongYue-an06/net-quality-accelerator-monitor/issues)
 - **Want to modify it / add a 17th accelerator**: `git clone https://github.com/DongYue-an06/net-quality-accelerator-monitor.git`, then read [AGENTS.md](AGENTS.en.md) and [加速器适配指南.md](加速器适配指南.en.md)
 
