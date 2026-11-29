@@ -195,7 +195,44 @@ Finally update `项目记录.md` (four-part entry) and the support table in `REA
 
 ---
 
-## 11. License
+## 11. Packaging and Releasing
+
+Two hard rules, both paid for with a broken release:
+
+| Rule | Why |
+|---|---|
+| **The zip file name is always ASCII**: `net-quality-accelerator-monitor-v<version>.zip` | When the name contains Chinese, GitHub drops it during upload and falls back to `default.zip`. The platform cannot rename an uploaded asset — the only fix is deleting it and uploading again |
+| **The top-level folder inside is the Chinese project name**: `网络质量与加速器监控` | That folder is what the user double-clicks, so it has to read as a name. It also keeps the unzipped files from spilling across the desktop or the download folder |
+
+Packaging steps (run from the repository root):
+
+```powershell
+$ver   = 'v12.8.1'
+$inner = '网络质量与加速器监控'
+$zip   = "dist\net-quality-accelerator-monitor-$ver.zip"
+$stage = Join-Path $env:TEMP ([guid]::NewGuid().ToString('N'))
+$root  = Join-Path $stage $inner
+New-Item -ItemType Directory -Path $root -Force | Out-Null
+foreach ($f in (git ls-files)) {
+    $dst = Join-Path $root $f
+    New-Item -ItemType Directory -Path (Split-Path $dst -Parent) -Force | Out-Null
+    Copy-Item -LiteralPath $f -Destination $dst -Force
+}
+Add-Type -AssemblyName System.IO.Compression.FileSystem
+[IO.Compression.ZipFile]::CreateFromDirectory($root, (Resolve-Path (Split-Path $zip -Parent)).Path + '\' + (Split-Path $zip -Leaf), 'Optimal', $true)
+Remove-Item $stage -Recurse -Force
+```
+
+**`CreateFromDirectory` must receive `$root` (the Chinese-named folder) with `includeBaseDirectory = $true`.** Pass its parent `$stage` instead and the archive gains one extra layer, so unzipping lands on a random name before you reach the project folder.
+
+Three checks after packaging:
+
+1. The top-level folder reads `网络质量与加速器监控`, and there is exactly **one**
+2. The entry count equals the number of files `git ls-files` reports
+3. Record `Get-FileHash -Algorithm SHA256` and put it in the **release notes** (not in the ledger — otherwise you get edit doc → package changes → hash changes → edit doc again)
+
+When publishing: **confirm the attachment shows the right size before clicking Publish**. A failed asset upload wipes the title and notes of a GitHub draft (the draft survives, the contents do not). A release body can be edited afterwards, so that never needs a new version.
+## 12. License
 
 MIT. If you are willing to contribute back after your changes, open a PR; if not, that is fine too — take it and use it however you like.
 

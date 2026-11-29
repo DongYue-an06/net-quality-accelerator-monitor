@@ -195,7 +195,45 @@ Import-Module "$env:USERPROFILE\.vscode\extensions\ms-vscode.powershell-*\module
 
 ---
 
-## 11. 许可
+## 11. 打包与发版
+
+两条硬规矩（都是踩过坑换来的）：
+
+| 规矩 | 原因 |
+|---|---|
+| **zip 文件名一律 ASCII**：`net-quality-accelerator-monitor-v<版本>.zip` | 文件名带中文时，GitHub 在上传环节会把名字丢掉、回退成 `default.zip`，而且平台不支持给已上传的附件改名——只能删掉重传 |
+| **解压后的顶层文件夹用中文名**：`网络质量与加速器监控` | 用户双击的是这个目录，中文名才认得出是什么；同时保证解压到桌面、下载目录都不会散成一堆文件 |
+
+打包步骤（在仓库根目录执行）：
+
+```powershell
+$ver   = 'v12.8.1'
+$inner = '网络质量与加速器监控'
+$zip   = "dist\net-quality-accelerator-monitor-$ver.zip"
+$stage = Join-Path $env:TEMP ([guid]::NewGuid().ToString('N'))
+$root  = Join-Path $stage $inner
+New-Item -ItemType Directory -Path $root -Force | Out-Null
+foreach ($f in (git ls-files)) {
+    $dst = Join-Path $root $f
+    New-Item -ItemType Directory -Path (Split-Path $dst -Parent) -Force | Out-Null
+    Copy-Item -LiteralPath $f -Destination $dst -Force
+}
+Add-Type -AssemblyName System.IO.Compression.FileSystem
+[IO.Compression.ZipFile]::CreateFromDirectory($root, (Resolve-Path (Split-Path $zip -Parent)).Path + '\' + (Split-Path $zip -Leaf), 'Optimal', $true)
+Remove-Item $stage -Recurse -Force
+```
+
+**`CreateFromDirectory` 的第一个参数必须是 `$root`（中文名那一层），并传 `includeBaseDirectory = $true`。** 如果传它的父目录 `$stage`，解压出来会多一层随机名目录。
+
+打包后必查三样：
+
+1. 顶层文件夹名 = `网络质量与加速器监控`，且**只有一个**
+2. 条目数 = `git ls-files` 的数量
+3. 记下 `Get-FileHash -Algorithm SHA256`，写进 Release 说明（**不要写进台账**，否则改文档→包变→改哈希→再改文档，循环）
+
+发版时：**先确认附件在页面上显示的大小正确，再点 Publish**。附件上传失败会让 GitHub 草稿把标题和说明一起清空（草稿还在，内容没了）。说明事后可以单独编辑，不需要换版本重发。
+
+## 12. 许可
 
 MIT。改完愿意回馈就提 PR；不愿意也没关系，拿走随便用。
 
