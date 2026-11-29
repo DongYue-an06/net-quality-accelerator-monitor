@@ -17,6 +17,7 @@ echo    [5]   设置探测目标  默认 223.5.5.5
 echo    [6]   探测加速器    看脚本认不认得出你用的加速器
 echo    [7]   查看历史报告  翻看每次停止时自动存的报告
 echo    [8]   开机自启      关机重启后自动恢复采样（默认关）
+if exist "%~dp0诊断工具\清理诊断任务.ps1" echo    [9]   清理诊断任务  删掉诊断用计划任务（本机专属，开源版没有）
 echo    [0]   退出
 echo.
 echo   当前探测目标:
@@ -35,6 +36,7 @@ if "%ch%"=="5" goto settarget
 if "%ch%"=="6" powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0校园网监控.ps1" -Action Detect
 if "%ch%"=="7" powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0校园网监控.ps1" -Action History
 if "%ch%"=="8" powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0校园网监控.ps1" -Action Autostart
+if "%ch%"=="9" if exist "%~dp0诊断工具\清理诊断任务.ps1" powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0诊断工具\清理诊断任务.ps1"
 if "%ch%"=="0" exit /b
 
 echo.
