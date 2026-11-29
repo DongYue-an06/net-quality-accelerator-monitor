@@ -11,11 +11,13 @@
 !/采集加速器日志.ps1
 !/采集加速器日志.bat
 
-# 文档与台账（README / LICENSE 会在开源准备时补上）
+# 文档、许可、变更历史
 !/项目记录.md
 !/加速器测试流程.md
 !/README.md
+!/CHANGELOG.md
 !/LICENSE
+!.gitattributes
 
 # 加速器适配器（只要 .ini；_发现缓存.txt / _节点缓存.txt / *.bak 都排除）
 !/加速器适配/
